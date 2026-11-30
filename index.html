@@ -389,9 +389,11 @@
         // LocalStorage key for persisted session
         const SESSION_KEY = "productivityRewards.currentUser";
 
-        // --- SPIN WEIGHTING ---
-        const WEIGHT_UNLIMITED = 3;
-        const WEIGHT_LIMITED = 1;
+        // --- SPIN PROBABILITY ---
+        // 70% chance to land on the UNLIMITED group, 30% on the LIMITED group.
+        // Within the chosen group, the pick is uniform.
+        const CHANCE_UNLIMITED = 0.70;
+        const CHANCE_LIMITED = 0.30;
 
         // --- STATE ---
         let currentUser = "";
@@ -1144,25 +1146,24 @@
             });
         }
 
+        // 70% → unlimited group, 30% → limited group (uniform pick inside the chosen group).
+        // Falls back gracefully if a group is empty.
         function pickWeightedReward(available) {
-            const hasUnlimited = available.some(({ reward }) => isUnlimited(reward));
+            const unlimitedGroup = available.filter(({ reward }) => isUnlimited(reward));
+            const limitedGroup = available.filter(({ reward }) => !isUnlimited(reward));
 
-            if (!hasUnlimited) {
-                const idx = Math.floor(Math.random() * available.length);
-                return available[idx];
+            let chosenGroup;
+            if (unlimitedGroup.length === 0) {
+                chosenGroup = limitedGroup; // nothing unlimited to pick
+            } else if (limitedGroup.length === 0) {
+                chosenGroup = unlimitedGroup; // nothing limited to pick
+            } else {
+                const roll = Math.random();
+                chosenGroup = (roll < CHANCE_UNLIMITED) ? unlimitedGroup : limitedGroup;
             }
 
-            const weights = available.map(({ reward }) =>
-                isUnlimited(reward) ? WEIGHT_UNLIMITED : WEIGHT_LIMITED
-            );
-            const totalWeight = weights.reduce((s, w) => s + w, 0);
-
-            let roll = Math.random() * totalWeight;
-            for (let i = 0; i < available.length; i++) {
-                roll -= weights[i];
-                if (roll < 0) return available[i];
-            }
-            return available[available.length - 1];
+            const idx = Math.floor(Math.random() * chosenGroup.length);
+            return chosenGroup[idx];
         }
 
         window.spinWheel = () => {
