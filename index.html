@@ -7,8 +7,7 @@
     <title>Productivity Reward Selector</title>
 
     <!-- PWA TAGS -->
-    <meta name="job
-        theme-color" content="#2ecc71">
+    <meta name="theme-color" content="#2ecc71">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Productivity Rewards">
@@ -390,6 +389,10 @@
         // LocalStorage key for persisted session
         const SESSION_KEY = "productivityRewards.currentUser";
 
+        // --- SPIN WEIGHTING ---
+        const WEIGHT_UNLIMITED = 3;
+        const WEIGHT_LIMITED = 1;
+
         // --- STATE ---
         let currentUser = "";
         let displayUsername = "";
@@ -408,10 +411,7 @@
         let isSpinning = false;
         let activeUnitIndex = -1; 
 
-        // Track if we are editing an existing subject
         let editingSubjectIndex = -1; 
-
-        // Track which reward index is being edited in the qty modal
         let editingRewardQtyIndex = -1;
 
         // --- YOUTUBE PLAYER STATE ---
@@ -420,13 +420,14 @@
         let ytHasPlayedOnce = false;
 
         // --- REWARD HELPERS ---
-        // A reward is available for spinning if it's unlimited (qty === null) or qty > 0
         function isRewardAvailable(reward) {
             return reward.qty === null || reward.qty === undefined || reward.qty > 0;
         }
 
-        // Sorted, available-only list with original indices.
-        // Returns array of { reward, originalIndex }
+        function isUnlimited(reward) {
+            return reward.qty === null || reward.qty === undefined;
+        }
+
         function getSortedAvailableRewards() {
             return rewards
                 .map((reward, originalIndex) => ({ reward, originalIndex }))
@@ -434,7 +435,6 @@
                 .sort((a, b) => a.reward.text.localeCompare(b.reward.text, undefined, { sensitivity: 'base' }));
         }
 
-        // Full sorted list for the Reward Selector display (includes sold-out items so user can restock/delete)
         function getSortedAllRewards() {
             return rewards
                 .map((reward, originalIndex) => ({ reward, originalIndex }))
@@ -495,7 +495,6 @@
                     studyCoins = data.studyCoins || 0;
                     totalHoursStudied = data.totalHoursStudied || 0;
                     
-                    // Migrate rewards: ensure qty field exists (null = unlimited)
                     let rawRewards = data.rewards || [];
                     rewards = rawRewards.map(r => {
                         if (typeof r === 'string') return { text: r, link: "", qty: null };
@@ -574,13 +573,11 @@
                 }
             }
 
-            // Quantity selector show/hide for adding rewards
             document.getElementById("reward-qty-select").addEventListener("change", (e) => {
                 document.getElementById("reward-qty-custom").style.display =
                     (e.target.value === "custom") ? "block" : "none";
             });
 
-            // Quantity selector show/hide for editing rewards
             document.getElementById("edit-reward-qty-select").addEventListener("change", (e) => {
                 document.getElementById("edit-reward-qty-custom").style.display =
                     (e.target.value === "custom") ? "block" : "none";
@@ -870,8 +867,7 @@
             
             if (text === "") return;
 
-            // Parse quantity
-            let qty = null; // null = unlimited
+            let qty = null;
             if (qtySelect.value === "custom") {
                 const parsed = parseInt(qtyCustom.value, 10);
                 if (isNaN(parsed) || parsed < 1) {
@@ -1058,7 +1054,6 @@
                 historyList.innerHTML = "<li style='color:#95a5a6; font-size:12px; border:none;'>No previous records yet.</li>";
             }
 
-            // Update Dropdown — keep both built-in defaults + custom subjects
             const dropdown = document.getElementById("subject-dropdown");
             dropdown.innerHTML = '';
             
@@ -1099,7 +1094,6 @@
                 subjectList.appendChild(li);
             });
 
-            // Update Rewards List — shows ALL rewards (including sold out ones, dimmed, no qty shown)
             const list = document.getElementById("reward-list");
             list.innerHTML = "";
             getSortedAllRewards().forEach(({ reward, originalIndex }) => {
@@ -1131,7 +1125,6 @@
         }
 
         // --- SPINNER ---
-        // Spinner only shows AVAILABLE rewards (qty > 0 or unlimited), text only, no qty.
         let sortedOrder = [];
 
         function updateSpinnerUI(activeIndex = -1) {
@@ -1151,6 +1144,27 @@
             });
         }
 
+        function pickWeightedReward(available) {
+            const hasUnlimited = available.some(({ reward }) => isUnlimited(reward));
+
+            if (!hasUnlimited) {
+                const idx = Math.floor(Math.random() * available.length);
+                return available[idx];
+            }
+
+            const weights = available.map(({ reward }) =>
+                isUnlimited(reward) ? WEIGHT_UNLIMITED : WEIGHT_LIMITED
+            );
+            const totalWeight = weights.reduce((s, w) => s + w, 0);
+
+            let roll = Math.random() * totalWeight;
+            for (let i = 0; i < available.length; i++) {
+                roll -= weights[i];
+                if (roll < 0) return available[i];
+            }
+            return available[available.length - 1];
+        }
+
         window.spinWheel = () => {
             if (isSpinning) return;
             if (studyCoins < 1) {
@@ -1158,7 +1172,6 @@
                 return;
             }
 
-            // Only spin over available rewards
             const available = getSortedAvailableRewards();
             if (available.length === 0) {
                 alert("No rewards available to spin! Add a reward or restock an existing one.");
@@ -1172,8 +1185,16 @@
             isSpinning = true;
             document.getElementById("result").innerText = "Selecting a reward...";
 
+            const winnerEntry = pickWeightedReward(available);
+            const winningReward = winnerEntry.reward;
+            const winningOriginalIndex = winnerEntry.originalIndex;
+
+            let winningVisualIndex = available.findIndex(
+                (e) => e.originalIndex === winningOriginalIndex
+            );
+            if (winningVisualIndex === -1) winningVisualIndex = 0;
+
             const total = available.length;
-            const winningVisualIndex = Math.floor(Math.random() * total);
             let currentIndex = 0;
             let totalSteps = total * 3 + winningVisualIndex;
             let speed = 60;
@@ -1189,15 +1210,10 @@
                     setTimeout(animateSpin, speed);
                 } else {
                     updateSpinnerUI(winningVisualIndex);
-                    
-                    const winningReward = available[winningVisualIndex].reward;
-                    const winningOriginalIndex = available[winningVisualIndex].originalIndex;
 
-                    // Decrement quantity if limited
                     if (winningReward.qty !== null && winningReward.qty !== undefined) {
                         winningReward.qty -= 1;
                         if (winningReward.qty <= 0) {
-                            // Remove reward entirely once depleted
                             rewards.splice(winningOriginalIndex, 1);
                         }
                         saveData();
@@ -1211,7 +1227,6 @@
                     
                     isSpinning = false;
 
-                    // Refresh UI after (may have deleted a sold-out reward)
                     updateUI();
                 }
             }
