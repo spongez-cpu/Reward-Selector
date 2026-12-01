@@ -172,9 +172,6 @@
         .onhand-name {
             flex: 1; min-width: 0; overflow-wrap: anywhere;
         }
-        .onhand-name.claimed {
-            text-decoration: line-through; opacity: 0.5;
-        }
 
         /* Notes Styles */
         .notes-box {
@@ -206,25 +203,48 @@
             padding: 0 20px;
         }
         .notes-box.expanded .notes-body {
-            max-height: 500px;
+            max-height: 700px;
             padding: 15px 20px 20px;
         }
-        .notes-textarea {
-            width: 100%; box-sizing: border-box;
-            min-height: 160px;
-            padding: 12px;
+        .notes-bullet-list {
+            list-style: none; padding: 0; margin: 0 0 10px 0; text-align: left;
+        }
+        .notes-bullet {
+            display: flex; align-items: center; gap: 8px;
+            margin-bottom: 8px;
+        }
+        .notes-bullet-dot {
+            color: #b8a63a; font-weight: bold; flex-shrink: 0; width: 14px; text-align: center;
+        }
+        .notes-bullet-input {
+            flex: 1; min-width: 0;
+            padding: 8px 10px;
             border: 1px solid #e8d77a;
             border-radius: 6px;
             background: #fffef5;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            font-size: 14px; line-height: 1.5;
+            font-size: 14px;
             color: #5c4f0f;
-            resize: vertical;
             outline: none;
         }
-        .notes-textarea:focus {
+        .notes-bullet-input:focus {
             border-color: #d4b93a;
             box-shadow: 0 0 0 3px rgba(240, 214, 90, 0.35);
+        }
+        .notes-bullet-delete {
+            background: transparent; color: #b8a63a; border: none;
+            padding: 4px 6px; font-size: 14px; font-weight: bold;
+            cursor: pointer; border-radius: 4px; flex-shrink: 0;
+        }
+        .notes-bullet-delete:hover { background: #ffeb8a; color: #8a7418; }
+        .notes-add-btn {
+            background: #f0e6a6; color: #7a6a1e; border: 1px dashed #d4b93a;
+            padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: bold;
+            cursor: pointer; width: 100%; box-sizing: border-box;
+        }
+        .notes-add-btn:hover { background: #ffe98a; }
+        .notes-empty-hint {
+            color: #a99c5a; font-size: 13px; text-align: center; padding: 6px 0 10px;
         }
         .notes-saved-hint {
             font-size: 11px; color: #a99c5a; text-align: right;
@@ -370,14 +390,15 @@
             </div>
         </div>
 
-        <!-- NOTES (collapsible sticky note) -->
+        <!-- NOTES (collapsible sticky note with bullet points) -->
         <div class="container notes-box" id="notes-box">
             <div class="notes-header" onclick="toggleNotes()">
                 <h3>📝 Notes</h3>
                 <span class="notes-toggle-icon">▼</span>
             </div>
             <div class="notes-body">
-                <textarea id="notes-textarea" class="notes-textarea" placeholder="Jot down anything — to-dos, ideas, reminders…"></textarea>
+                <ul class="notes-bullet-list" id="notes-bullet-list"></ul>
+                <button class="notes-add-btn" onclick="addNoteBullet()">+ Add bullet</button>
                 <p class="notes-saved-hint" id="notes-saved-hint"></p>
             </div>
         </div>
@@ -465,7 +486,6 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-        
         // Your web app's Firebase configuration
         // For Firebase JS SDK v7.20.0 and later, measurementId is optional
         const firebaseConfig = {
@@ -497,7 +517,7 @@
         let rewards = []; // { text, link, qty }  qty === null => unlimited
         let units = [];   // { name, hours, color }
         let onHandRewards = []; // { id, text, link, wonAt }
-        let notesText = "";
+        let notesItems = [];    // { id, text }
         let notesExpanded = false;
 
         let dailyHistory = {}; 
@@ -517,6 +537,9 @@
         let ytPlayer = null;
         let ytApiReady = false;
         let ytHasPlayedOnce = false;
+
+        // Debounced notes save
+        let notesSaveTimer = null;
 
         // --- REWARD HELPERS ---
         function isRewardAvailable(reward) {
@@ -621,11 +644,26 @@
                         wonAt: o.wonAt || Date.now()
                     }));
 
-                    notesText = data.notesText || "";
+                    // Migrate notes: support old single-text format
+                    if (Array.isArray(data.notesItems)) {
+                        notesItems = data.notesItems.map(n => ({
+                            id: n.id || generateId(),
+                            text: n.text || ""
+                        }));
+                    } else if (typeof data.notesText === "string" && data.notesText.trim() !== "") {
+                        // Convert old plain-text note into bullet items (one per line)
+                        notesItems = data.notesText
+                            .split("\n")
+                            .map(line => line.replace(/^[\s•\-]+/, "").trim())
+                            .filter(line => line !== "")
+                            .map(text => ({ id: generateId(), text }));
+                    } else {
+                        notesItems = [];
+                    }
                     notesExpanded = !!data.notesExpanded;
                 } else {
                     studyCoins = 0; totalHoursStudied = 0; rewards = []; units = []; dailyHistory = {};
-                    onHandRewards = []; notesText = ""; notesExpanded = false;
+                    onHandRewards = []; notesItems = []; notesExpanded = false;
                     await saveData();
                 }
 
@@ -638,9 +676,8 @@
                 document.getElementById("profile-screen").style.display = "none";
                 document.getElementById("app-screen").style.display = "flex";
 
-                // Notes UI from state
-                document.getElementById("notes-textarea").value = notesText;
                 setNotesExpanded(notesExpanded, false);
+                renderNotesUI();
 
                 activeUnitIndex = -1;
                 updateUI();
@@ -698,20 +735,6 @@
                 document.getElementById("edit-reward-qty-custom").style.display =
                     (e.target.value === "custom") ? "block" : "none";
             });
-
-            // Notes: debounced auto-save on typing
-            let notesSaveTimer = null;
-            document.getElementById("notes-textarea").addEventListener("input", (e) => {
-                notesText = e.target.value;
-                const hint = document.getElementById("notes-saved-hint");
-                hint.innerText = "Saving…";
-                clearTimeout(notesSaveTimer);
-                notesSaveTimer = setTimeout(async () => {
-                    await saveData();
-                    hint.innerText = "Saved ✓";
-                    setTimeout(() => { if (hint.innerText === "Saved ✓") hint.innerText = ""; }, 1500);
-                }, 500);
-            });
         });
 
         // --- USERNAME EDIT LOGIC ---
@@ -766,7 +789,7 @@
                     units: units,
                     dailyHistory: dailyHistory,
                     onHandRewards: onHandRewards,
-                    notesText: notesText,
+                    notesItems: notesItems,
                     notesExpanded: notesExpanded
                 });
 
@@ -801,7 +824,7 @@
                     units: units,
                     dailyHistory: dailyHistory,
                     onHandRewards: onHandRewards,
-                    notesText: notesText,
+                    notesItems: notesItems,
                     notesExpanded: notesExpanded
                 });
             } catch (e) {
@@ -1164,7 +1187,7 @@
 
         // --- REWARDS ON HAND ---
         function generateId() {
-            return 'oh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            return 'id_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
         }
 
         function addOnHandReward(reward) {
@@ -1194,7 +1217,6 @@
                 return;
             }
 
-            // Newest wins first
             const sorted = [...onHandRewards].sort((a, b) => b.wonAt - a.wonAt);
 
             sorted.forEach((entry) => {
@@ -1230,6 +1252,81 @@
 
         window.toggleNotes = () => {
             setNotesExpanded(!notesExpanded, true);
+        };
+
+        function renderNotesUI() {
+            const list = document.getElementById("notes-bullet-list");
+            list.innerHTML = "";
+
+            if (notesItems.length === 0) {
+                const empty = document.createElement("li");
+                empty.className = "notes-empty-hint";
+                empty.style.listStyle = "none";
+                empty.innerText = "No bullets yet — click below to add one.";
+                list.appendChild(empty);
+                return;
+            }
+
+            notesItems.forEach((item, index) => {
+                const li = document.createElement("li");
+                li.className = "notes-bullet";
+                li.innerHTML = `
+                    <span class="notes-bullet-dot">•</span>
+                    <input type="text" class="notes-bullet-input" value="${escapeHtml(item.text)}"
+                        placeholder="Write a note…"
+                        data-id="${item.id}"
+                        oninput="onNoteInput(this)">
+                    <button class="notes-bullet-delete" onclick="deleteNoteBullet('${item.id}')" title="Delete bullet">✕</button>
+                `;
+                list.appendChild(li);
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        window.addNoteBullet = () => {
+            notesItems.push({ id: generateId(), text: "" });
+            renderNotesUI();
+            saveData();
+
+            // Focus the newly added input (last one)
+            const inputs = document.querySelectorAll(".notes-bullet-input");
+            if (inputs.length > 0) {
+                inputs[inputs.length - 1].focus();
+            }
+        };
+
+        window.deleteNoteBullet = (id) => {
+            const idx = notesItems.findIndex(n => n.id === id);
+            if (idx !== -1) {
+                notesItems.splice(idx, 1);
+                renderNotesUI();
+                saveData();
+            }
+        };
+
+        window.onNoteInput = (inputEl) => {
+            const id = inputEl.getAttribute("data-id");
+            const idx = notesItems.findIndex(n => n.id === id);
+            if (idx === -1) return;
+
+            notesItems[idx].text = inputEl.value;
+
+            const hint = document.getElementById("notes-saved-hint");
+            hint.innerText = "Saving…";
+            clearTimeout(notesSaveTimer);
+            notesSaveTimer = setTimeout(async () => {
+                await saveData();
+                hint.innerText = "Saved ✓";
+                setTimeout(() => { if (hint.innerText === "Saved ✓") hint.innerText = ""; }, 1500);
+            }, 500);
         };
 
         // --- UI UPDATE ---
@@ -1328,6 +1425,7 @@
             });
 
             renderOnHandUI();
+            renderNotesUI();
             updateSpinnerUI();
         }
 
@@ -1458,9 +1556,8 @@
                 dailyHistory = {};
                 todayHours = 0;
                 onHandRewards = [];
-                notesText = "";
+                notesItems = [];
                 notesExpanded = false;
-                document.getElementById("notes-textarea").value = "";
                 setNotesExpanded(false, false);
                 saveData();
                 updateUI();
