@@ -156,6 +156,81 @@
         .playlist-box iframe { border-radius: 8px; display: block; }
         .playlist-hint { font-size: 12px; color: #888; margin-top: 6px; }
 
+        /* On-Hand Rewards Styles */
+        .onhand-empty {
+            color: #95a5a6; font-size: 13px; padding: 8px 0; margin: 0;
+        }
+        .onhand-item {
+            border-left-color: #2ecc71 !important;
+        }
+        .onhand-checkbox {
+            width: 20px; height: 20px; cursor: pointer; accent-color: #2ecc71; flex-shrink: 0;
+        }
+        .onhand-row {
+            display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;
+        }
+        .onhand-name {
+            flex: 1; min-width: 0; overflow-wrap: anywhere;
+        }
+        .onhand-name.claimed {
+            text-decoration: line-through; opacity: 0.5;
+        }
+
+        /* Notes Styles */
+        .notes-box {
+            background: #fffbe6;
+            border: 2px solid #f0e6a6;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+            padding: 0;
+            overflow: hidden;
+        }
+        .notes-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 15px 20px; cursor: pointer; user-select: none;
+            background: #fff3b0;
+            transition: background 0.15s ease;
+        }
+        .notes-header:hover { background: #ffeb8a; }
+        .notes-header h3 {
+            margin: 0; font-size: 15px; color: #7a6a1e;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .notes-toggle-icon {
+            font-size: 14px; color: #7a6a1e; transition: transform 0.2s ease;
+        }
+        .notes-box.expanded .notes-toggle-icon { transform: rotate(180deg); }
+        .notes-body {
+            max-height: 0; overflow: hidden;
+            transition: max-height 0.25s ease, padding 0.25s ease;
+            padding: 0 20px;
+        }
+        .notes-box.expanded .notes-body {
+            max-height: 500px;
+            padding: 15px 20px 20px;
+        }
+        .notes-textarea {
+            width: 100%; box-sizing: border-box;
+            min-height: 160px;
+            padding: 12px;
+            border: 1px solid #e8d77a;
+            border-radius: 6px;
+            background: #fffef5;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-size: 14px; line-height: 1.5;
+            color: #5c4f0f;
+            resize: vertical;
+            outline: none;
+        }
+        .notes-textarea:focus {
+            border-color: #d4b93a;
+            box-shadow: 0 0 0 3px rgba(240, 214, 90, 0.35);
+        }
+        .notes-saved-hint {
+            font-size: 11px; color: #a99c5a; text-align: right;
+            margin: 6px 0 0; height: 14px;
+        }
+
         /* Modal & Loading */
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 100; }
         .modal-content { background: white; padding: 25px; border-radius: 12px; width: 90%; max-width: 350px; text-align: center; }
@@ -275,6 +350,13 @@
             <ul id="reward-list"></ul>
         </div>
 
+        <!-- REWARDS ON HAND -->
+        <div class="container">
+            <h1>Rewards On Hand 🏆</h1>
+            <p style="font-size: 13px; color: #666; margin-top: 0; margin-bottom: 15px;">Tick a reward once you've claimed it.</p>
+            <ul id="onhand-list"></ul>
+        </div>
+
         <!-- SPINNER -->
         <div class="container">
             <h1>Spin for Rewards! 🎰</h1>
@@ -285,6 +367,18 @@
             <div class="reset-buttons-group">
                 <button class="reset-coins-btn" onclick="resetCoinsOnly()">Reset Coins (0)</button>
                 <button class="reset-data-btn" onclick="resetData()">Reset All Data</button>
+            </div>
+        </div>
+
+        <!-- NOTES (collapsible sticky note) -->
+        <div class="container notes-box" id="notes-box">
+            <div class="notes-header" onclick="toggleNotes()">
+                <h3>📝 Notes</h3>
+                <span class="notes-toggle-icon">▼</span>
+            </div>
+            <div class="notes-body">
+                <textarea id="notes-textarea" class="notes-textarea" placeholder="Jot down anything — to-dos, ideas, reminders…"></textarea>
+                <p class="notes-saved-hint" id="notes-saved-hint"></p>
             </div>
         </div>
     </div>
@@ -371,6 +465,7 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
+        
         // Your web app's Firebase configuration
         // For Firebase JS SDK v7.20.0 and later, measurementId is optional
         const firebaseConfig = {
@@ -383,6 +478,7 @@
         measurementId: "G-199RJZNKG1"
         };
 
+
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
 
@@ -390,8 +486,6 @@
         const SESSION_KEY = "productivityRewards.currentUser";
 
         // --- SPIN PROBABILITY ---
-        // 70% chance to land on the UNLIMITED group, 30% on the LIMITED group.
-        // Within the chosen group, the pick is uniform.
         const CHANCE_UNLIMITED = 0.70;
         const CHANCE_LIMITED = 0.30;
 
@@ -400,9 +494,12 @@
         let displayUsername = "";
         let studyCoins = 0;
         let totalHoursStudied = 0;
-        let rewards = []; // Each reward: { text, link, qty } where qty = null means unlimited
-        let units = []; // Now holds { name, hours, color }
-        
+        let rewards = []; // { text, link, qty }  qty === null => unlimited
+        let units = [];   // { name, hours, color }
+        let onHandRewards = []; // { id, text, link, wonAt }
+        let notesText = "";
+        let notesExpanded = false;
+
         let dailyHistory = {}; 
         let todayDate = new Date().toLocaleDateString('en-CA'); 
         let todayHours = 0;
@@ -514,8 +611,21 @@
                     });
 
                     dailyHistory = data.dailyHistory || {};
+
+                    // Migrate on-hand rewards
+                    let rawOnHand = data.onHandRewards || [];
+                    onHandRewards = rawOnHand.map(o => ({
+                        id: o.id || generateId(),
+                        text: o.text || "",
+                        link: o.link || "",
+                        wonAt: o.wonAt || Date.now()
+                    }));
+
+                    notesText = data.notesText || "";
+                    notesExpanded = !!data.notesExpanded;
                 } else {
                     studyCoins = 0; totalHoursStudied = 0; rewards = []; units = []; dailyHistory = {};
+                    onHandRewards = []; notesText = ""; notesExpanded = false;
                     await saveData();
                 }
 
@@ -527,7 +637,11 @@
                 document.getElementById("username-display").innerText = displayUsername;
                 document.getElementById("profile-screen").style.display = "none";
                 document.getElementById("app-screen").style.display = "flex";
-                
+
+                // Notes UI from state
+                document.getElementById("notes-textarea").value = notesText;
+                setNotesExpanded(notesExpanded, false);
+
                 activeUnitIndex = -1;
                 updateUI();
                 return true;
@@ -584,6 +698,20 @@
                 document.getElementById("edit-reward-qty-custom").style.display =
                     (e.target.value === "custom") ? "block" : "none";
             });
+
+            // Notes: debounced auto-save on typing
+            let notesSaveTimer = null;
+            document.getElementById("notes-textarea").addEventListener("input", (e) => {
+                notesText = e.target.value;
+                const hint = document.getElementById("notes-saved-hint");
+                hint.innerText = "Saving…";
+                clearTimeout(notesSaveTimer);
+                notesSaveTimer = setTimeout(async () => {
+                    await saveData();
+                    hint.innerText = "Saved ✓";
+                    setTimeout(() => { if (hint.innerText === "Saved ✓") hint.innerText = ""; }, 1500);
+                }, 500);
+            });
         });
 
         // --- USERNAME EDIT LOGIC ---
@@ -636,7 +764,10 @@
                     totalHoursStudied: totalHoursStudied,
                     rewards: rewards,
                     units: units,
-                    dailyHistory: dailyHistory
+                    dailyHistory: dailyHistory,
+                    onHandRewards: onHandRewards,
+                    notesText: notesText,
+                    notesExpanded: notesExpanded
                 });
 
                 const oldDocRef = doc(db, "profiles", currentUser);
@@ -668,7 +799,10 @@
                     totalHoursStudied: totalHoursStudied,
                     rewards: rewards,
                     units: units,
-                    dailyHistory: dailyHistory
+                    dailyHistory: dailyHistory,
+                    onHandRewards: onHandRewards,
+                    notesText: notesText,
+                    notesExpanded: notesExpanded
                 });
             } catch (e) {
                 console.error("Error saving data:", e);
@@ -1028,6 +1162,76 @@
             document.getElementById("result").innerText = `✅ Override used (+1 coin): ${reason}`;
         };
 
+        // --- REWARDS ON HAND ---
+        function generateId() {
+            return 'oh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        }
+
+        function addOnHandReward(reward) {
+            onHandRewards.push({
+                id: generateId(),
+                text: reward.text,
+                link: reward.link || "",
+                wonAt: Date.now()
+            });
+        }
+
+        window.claimOnHandReward = (id) => {
+            const idx = onHandRewards.findIndex(r => r.id === id);
+            if (idx !== -1) {
+                onHandRewards.splice(idx, 1);
+                saveData();
+                updateUI();
+            }
+        };
+
+        function renderOnHandUI() {
+            const list = document.getElementById("onhand-list");
+            list.innerHTML = "";
+
+            if (onHandRewards.length === 0) {
+                list.innerHTML = "<li class='onhand-empty' style='border:none; background:transparent; justify-content:center;'>No rewards on hand yet — spin to win one!</li>";
+                return;
+            }
+
+            // Newest wins first
+            const sorted = [...onHandRewards].sort((a, b) => b.wonAt - a.wonAt);
+
+            sorted.forEach((entry) => {
+                const li = document.createElement("li");
+                li.className = "onhand-item";
+
+                const linkBtnHTML = entry.link
+                    ? `<a href="${entry.link}" target="_blank" class="link-btn">🔗 Open</a>`
+                    : "";
+
+                li.innerHTML = `
+                    <div class="onhand-row">
+                        <input type="checkbox" class="onhand-checkbox" onchange="claimOnHandReward('${entry.id}')" title="Mark as claimed">
+                        <span class="onhand-name">${entry.text}</span>
+                    </div>
+                    <div class="reward-actions">${linkBtnHTML}</div>
+                `;
+                list.appendChild(li);
+            });
+        }
+
+        // --- NOTES ---
+        function setNotesExpanded(expanded, persist = true) {
+            notesExpanded = expanded;
+            const box = document.getElementById("notes-box");
+            if (expanded) box.classList.add("expanded");
+            else box.classList.remove("expanded");
+
+            if (persist) {
+                saveData();
+            }
+        }
+
+        window.toggleNotes = () => {
+            setNotesExpanded(!notesExpanded, true);
+        };
+
         // --- UI UPDATE ---
         function updateUI() {
             document.getElementById("coin-count").innerText = studyCoins.toFixed(2);
@@ -1123,6 +1327,7 @@
                 list.appendChild(li);
             });
 
+            renderOnHandUI();
             updateSpinnerUI();
         }
 
@@ -1146,17 +1351,15 @@
             });
         }
 
-        // 70% → unlimited group, 30% → limited group (uniform pick inside the chosen group).
-        // Falls back gracefully if a group is empty.
         function pickWeightedReward(available) {
             const unlimitedGroup = available.filter(({ reward }) => isUnlimited(reward));
             const limitedGroup = available.filter(({ reward }) => !isUnlimited(reward));
 
             let chosenGroup;
             if (unlimitedGroup.length === 0) {
-                chosenGroup = limitedGroup; // nothing unlimited to pick
+                chosenGroup = limitedGroup;
             } else if (limitedGroup.length === 0) {
-                chosenGroup = unlimitedGroup; // nothing limited to pick
+                chosenGroup = unlimitedGroup;
             } else {
                 const roll = Math.random();
                 chosenGroup = (roll < CHANCE_UNLIMITED) ? unlimitedGroup : limitedGroup;
@@ -1212,13 +1415,17 @@
                 } else {
                     updateSpinnerUI(winningVisualIndex);
 
+                    // Add to on-hand BEFORE mutating the reward (so text/link are intact)
+                    addOnHandReward(winningReward);
+
                     if (winningReward.qty !== null && winningReward.qty !== undefined) {
                         winningReward.qty -= 1;
                         if (winningReward.qty <= 0) {
                             rewards.splice(winningOriginalIndex, 1);
                         }
-                        saveData();
                     }
+
+                    saveData();
 
                     if (winningReward.link) {
                         document.getElementById("result").innerHTML = `🎉 Reward Won: ${winningReward.text}! <br><br><a href="${winningReward.link}" target="_blank" class="link-btn" style="font-size:16px; padding:10px 20px;">🔗 Claim Your Reward</a>`;
@@ -1250,6 +1457,11 @@
                 units = [];
                 dailyHistory = {};
                 todayHours = 0;
+                onHandRewards = [];
+                notesText = "";
+                notesExpanded = false;
+                document.getElementById("notes-textarea").value = "";
+                setNotesExpanded(false, false);
                 saveData();
                 updateUI();
             }
