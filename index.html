@@ -203,7 +203,7 @@
             padding: 0 20px;
         }
         .notes-box.expanded .notes-body {
-            max-height: 5000px;   /* large enough to grow with content */
+            max-height: 5000px;
             padding: 15px 20px 20px;
         }
         .notes-bullet-list {
@@ -228,8 +228,8 @@
             line-height: 1.4;
             color: #5c4f0f;
             outline: none;
-            resize: none;          /* we auto-grow it in JS */
-            overflow: hidden;      /* hide scrollbar while auto-growing */
+            resize: none;
+            overflow: hidden;
             min-height: 36px;
             box-sizing: border-box;
             word-wrap: break-word;
@@ -348,6 +348,13 @@
             <p class="playlist-hint">Playlist plays automatically when you start the timer.</p>
         </div>
 
+        <!-- REWARDS ON HAND (moved here, right after the playlist) -->
+        <div class="container">
+            <h1>Rewards On Hand 🏆</h1>
+            <p style="font-size: 13px; color: #666; margin-top: 0; margin-bottom: 15px;">Tick a reward once you've claimed it.</p>
+            <ul id="onhand-list"></ul>
+        </div>
+
         <!-- REWARDS -->
         <div class="container">
             <h1>Reward Selector 🎁</h1>
@@ -375,13 +382,6 @@
                 </div>
             </div>
             <ul id="reward-list"></ul>
-        </div>
-
-        <!-- REWARDS ON HAND -->
-        <div class="container">
-            <h1>Rewards On Hand 🏆</h1>
-            <p style="font-size: 13px; color: #666; margin-top: 0; margin-bottom: 15px;">Tick a reward once you've claimed it.</p>
-            <ul id="onhand-list"></ul>
         </div>
 
         <!-- SPINNER -->
@@ -1256,7 +1256,6 @@
 
         window.toggleNotes = () => {
             setNotesExpanded(!notesExpanded, true);
-            // Recalculate textarea heights after the expand transition
             if (notesExpanded) {
                 setTimeout(() => {
                     document.querySelectorAll(".notes-bullet-input").forEach(autoResizeNoteTextarea);
@@ -1264,7 +1263,6 @@
             }
         };
 
-        // Auto-grow a textarea to fit its content
         function autoResizeNoteTextarea(el) {
             if (!el) return;
             el.style.height = "auto";
@@ -1299,7 +1297,6 @@
                 list.appendChild(li);
             });
 
-            // Size all textareas to fit their content
             requestAnimationFrame(() => {
                 document.querySelectorAll(".notes-bullet-input").forEach(autoResizeNoteTextarea);
             });
@@ -1355,7 +1352,6 @@
             }, 500);
         };
 
-        // Enter → new bullet, Shift+Enter → newline inside the same bullet
         window.onNoteKeydown = (event, el) => {
             if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
