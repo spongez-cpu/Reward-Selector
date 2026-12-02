@@ -203,18 +203,19 @@
             padding: 0 20px;
         }
         .notes-box.expanded .notes-body {
-            max-height: 700px;
+            max-height: 5000px;   /* large enough to grow with content */
             padding: 15px 20px 20px;
         }
         .notes-bullet-list {
             list-style: none; padding: 0; margin: 0 0 10px 0; text-align: left;
         }
         .notes-bullet {
-            display: flex; align-items: center; gap: 8px;
+            display: flex; align-items: flex-start; gap: 8px;
             margin-bottom: 8px;
         }
         .notes-bullet-dot {
-            color: #b8a63a; font-weight: bold; flex-shrink: 0; width: 14px; text-align: center;
+            color: #b8a63a; font-weight: bold; flex-shrink: 0; width: 14px;
+            text-align: center; padding-top: 8px;
         }
         .notes-bullet-input {
             flex: 1; min-width: 0;
@@ -224,8 +225,14 @@
             background: #fffef5;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             font-size: 14px;
+            line-height: 1.4;
             color: #5c4f0f;
             outline: none;
+            resize: none;          /* we auto-grow it in JS */
+            overflow: hidden;      /* hide scrollbar while auto-growing */
+            min-height: 36px;
+            box-sizing: border-box;
+            word-wrap: break-word;
         }
         .notes-bullet-input:focus {
             border-color: #d4b93a;
@@ -233,8 +240,8 @@
         }
         .notes-bullet-delete {
             background: transparent; color: #b8a63a; border: none;
-            padding: 4px 6px; font-size: 14px; font-weight: bold;
-            cursor: pointer; border-radius: 4px; flex-shrink: 0;
+            padding: 6px 6px; font-size: 14px; font-weight: bold;
+            cursor: pointer; border-radius: 4px; flex-shrink: 0; margin-top: 4px;
         }
         .notes-bullet-delete:hover { background: #ffeb8a; color: #8a7418; }
         .notes-add-btn {
@@ -390,7 +397,7 @@
             </div>
         </div>
 
-        <!-- NOTES (collapsible sticky note with bullet points) -->
+        <!-- NOTES (collapsible sticky note with auto-resizing bullet points) -->
         <div class="container notes-box" id="notes-box">
             <div class="notes-header" onclick="toggleNotes()">
                 <h3>📝 Notes</h3>
@@ -635,7 +642,6 @@
 
                     dailyHistory = data.dailyHistory || {};
 
-                    // Migrate on-hand rewards
                     let rawOnHand = data.onHandRewards || [];
                     onHandRewards = rawOnHand.map(o => ({
                         id: o.id || generateId(),
@@ -644,14 +650,12 @@
                         wonAt: o.wonAt || Date.now()
                     }));
 
-                    // Migrate notes: support old single-text format
                     if (Array.isArray(data.notesItems)) {
                         notesItems = data.notesItems.map(n => ({
                             id: n.id || generateId(),
                             text: n.text || ""
                         }));
                     } else if (typeof data.notesText === "string" && data.notesText.trim() !== "") {
-                        // Convert old plain-text note into bullet items (one per line)
                         notesItems = data.notesText
                             .split("\n")
                             .map(line => line.replace(/^[\s•\-]+/, "").trim())
@@ -1252,7 +1256,20 @@
 
         window.toggleNotes = () => {
             setNotesExpanded(!notesExpanded, true);
+            // Recalculate textarea heights after the expand transition
+            if (notesExpanded) {
+                setTimeout(() => {
+                    document.querySelectorAll(".notes-bullet-input").forEach(autoResizeNoteTextarea);
+                }, 260);
+            }
         };
+
+        // Auto-grow a textarea to fit its content
+        function autoResizeNoteTextarea(el) {
+            if (!el) return;
+            el.style.height = "auto";
+            el.style.height = el.scrollHeight + "px";
+        }
 
         function renderNotesUI() {
             const list = document.getElementById("notes-bullet-list");
@@ -1267,18 +1284,24 @@
                 return;
             }
 
-            notesItems.forEach((item, index) => {
+            notesItems.forEach((item) => {
                 const li = document.createElement("li");
                 li.className = "notes-bullet";
                 li.innerHTML = `
                     <span class="notes-bullet-dot">•</span>
-                    <input type="text" class="notes-bullet-input" value="${escapeHtml(item.text)}"
+                    <textarea class="notes-bullet-input" rows="1"
                         placeholder="Write a note…"
                         data-id="${item.id}"
-                        oninput="onNoteInput(this)">
+                        oninput="onNoteInput(this)"
+                        onkeydown="onNoteKeydown(event, this)">${escapeHtml(item.text)}</textarea>
                     <button class="notes-bullet-delete" onclick="deleteNoteBullet('${item.id}')" title="Delete bullet">✕</button>
                 `;
                 list.appendChild(li);
+            });
+
+            // Size all textareas to fit their content
+            requestAnimationFrame(() => {
+                document.querySelectorAll(".notes-bullet-input").forEach(autoResizeNoteTextarea);
             });
         }
 
@@ -1296,10 +1319,11 @@
             renderNotesUI();
             saveData();
 
-            // Focus the newly added input (last one)
             const inputs = document.querySelectorAll(".notes-bullet-input");
             if (inputs.length > 0) {
-                inputs[inputs.length - 1].focus();
+                const last = inputs[inputs.length - 1];
+                last.focus();
+                autoResizeNoteTextarea(last);
             }
         };
 
@@ -1313,6 +1337,8 @@
         };
 
         window.onNoteInput = (inputEl) => {
+            autoResizeNoteTextarea(inputEl);
+
             const id = inputEl.getAttribute("data-id");
             const idx = notesItems.findIndex(n => n.id === id);
             if (idx === -1) return;
@@ -1327,6 +1353,14 @@
                 hint.innerText = "Saved ✓";
                 setTimeout(() => { if (hint.innerText === "Saved ✓") hint.innerText = ""; }, 1500);
             }, 500);
+        };
+
+        // Enter → new bullet, Shift+Enter → newline inside the same bullet
+        window.onNoteKeydown = (event, el) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                addNoteBullet();
+            }
         };
 
         // --- UI UPDATE ---
@@ -1513,7 +1547,6 @@
                 } else {
                     updateSpinnerUI(winningVisualIndex);
 
-                    // Add to on-hand BEFORE mutating the reward (so text/link are intact)
                     addOnHandReward(winningReward);
 
                     if (winningReward.qty !== null && winningReward.qty !== undefined) {
