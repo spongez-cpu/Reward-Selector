@@ -228,15 +228,19 @@
             line-height: 1.4;
             color: #5c4f0f;
             outline: none;
-            resize: none;
-            overflow: hidden;
             min-height: 36px;
             box-sizing: border-box;
             word-wrap: break-word;
+            overflow-wrap: break-word;
         }
         .notes-bullet-input:focus {
             border-color: #d4b93a;
             box-shadow: 0 0 0 3px rgba(240, 214, 90, 0.35);
+        }
+        .notes-bullet-input:empty::before {
+            content: attr(data-placeholder);
+            color: #c4b878;
+            pointer-events: none;
         }
         .notes-bullet-delete {
             background: transparent; color: #b8a63a; border: none;
@@ -256,6 +260,36 @@
         .notes-saved-hint {
             font-size: 11px; color: #a99c5a; text-align: right;
             margin: 6px 0 0; height: 14px;
+        }
+
+        /* Floating formatting toolbar for selected note text */
+        .notes-format-toolbar {
+            position: absolute;
+            display: none;
+            gap: 2px;
+            background: #fff3b0;
+            border: 1px solid #d4b93a;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            padding: 4px;
+            z-index: 500;
+        }
+        .notes-format-toolbar.visible { display: flex; }
+        .notes-format-btn {
+            background: transparent;
+            color: #7a6a1e;
+            border: none;
+            padding: 6px 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            line-height: 1;
+        }
+        .notes-format-btn:hover { background: #ffe98a; }
+        .notes-format-btn.active { background: #ffdf5e; }
+        .notes-format-sep {
+            width: 1px; background: #e8d77a; margin: 3px 2px;
         }
 
         /* Modal & Loading */
@@ -348,7 +382,7 @@
             <p class="playlist-hint">Playlist plays automatically when you start the timer.</p>
         </div>
 
-        <!-- REWARDS ON HAND (moved here, right after the playlist) -->
+        <!-- REWARDS ON HAND -->
         <div class="container">
             <h1>Rewards On Hand 🏆</h1>
             <p style="font-size: 13px; color: #666; margin-top: 0; margin-bottom: 15px;">Tick a reward once you've claimed it.</p>
@@ -397,7 +431,7 @@
             </div>
         </div>
 
-        <!-- NOTES (collapsible sticky note with auto-resizing bullet points) -->
+        <!-- NOTES (collapsible sticky note with rich-text bullet points) -->
         <div class="container notes-box" id="notes-box">
             <div class="notes-header" onclick="toggleNotes()">
                 <h3>📝 Notes</h3>
@@ -409,6 +443,16 @@
                 <p class="notes-saved-hint" id="notes-saved-hint"></p>
             </div>
         </div>
+    </div>
+
+    <!-- Floating formatting toolbar for highlighted note text -->
+    <div class="notes-format-toolbar" id="notes-format-toolbar">
+        <button class="notes-format-btn" data-cmd="bold" onmousedown="event.preventDefault()" onclick="applyNoteFormat('bold')" title="Bold"><b>B</b></button>
+        <button class="notes-format-btn" data-cmd="italic" onmousedown="event.preventDefault()" onclick="applyNoteFormat('italic')" title="Italic"><i>I</i></button>
+        <button class="notes-format-btn" data-cmd="underline" onmousedown="event.preventDefault()" onclick="applyNoteFormat('underline')" title="Underline"><u>U</u></button>
+        <button class="notes-format-btn" data-cmd="strikeThrough" onmousedown="event.preventDefault()" onclick="applyNoteFormat('strikeThrough')" title="Strikethrough"><s>S</s></button>
+        <div class="notes-format-sep"></div>
+        <button class="notes-format-btn" data-cmd="removeFormat" onmousedown="event.preventDefault()" onclick="applyNoteFormat('removeFormat')" title="Clear formatting">✕</button>
     </div>
 
     <!-- ADD/EDIT SUBJECT MODAL -->
@@ -524,7 +568,7 @@
         let rewards = []; // { text, link, qty }  qty === null => unlimited
         let units = [];   // { name, hours, color }
         let onHandRewards = []; // { id, text, link, wonAt }
-        let notesItems = [];    // { id, text }
+        let notesItems = [];    // { id, text }  text can be HTML (rich text)
         let notesExpanded = false;
 
         let dailyHistory = {}; 
@@ -547,6 +591,9 @@
 
         // Debounced notes save
         let notesSaveTimer = null;
+
+        // Notes rich-text: remember which bullet is focused
+        let activeNoteId = null;
 
         // --- REWARD HELPERS ---
         function isRewardAvailable(reward) {
@@ -660,7 +707,7 @@
                             .split("\n")
                             .map(line => line.replace(/^[\s•\-]+/, "").trim())
                             .filter(line => line !== "")
-                            .map(text => ({ id: generateId(), text }));
+                            .map(text => ({ id: generateId(), text: escapeHtml(text) }));
                     } else {
                         notesItems = [];
                     }
@@ -739,6 +786,12 @@
                 document.getElementById("edit-reward-qty-custom").style.display =
                     (e.target.value === "custom") ? "block" : "none";
             });
+
+            // Show the formatting toolbar whenever text is selected inside a note bullet
+            document.addEventListener("selectionchange", handleSelectionChange);
+            // Hide toolbar on scroll/resize (position would be stale)
+            window.addEventListener("scroll", hideFormatToolbar, true);
+            window.addEventListener("resize", hideFormatToolbar);
         });
 
         // --- USERNAME EDIT LOGIC ---
@@ -1242,7 +1295,7 @@
             });
         }
 
-        // --- NOTES ---
+        // --- NOTES (rich text bullet points) ---
         function setNotesExpanded(expanded, persist = true) {
             notesExpanded = expanded;
             const box = document.getElementById("notes-box");
@@ -1256,17 +1309,15 @@
 
         window.toggleNotes = () => {
             setNotesExpanded(!notesExpanded, true);
-            if (notesExpanded) {
-                setTimeout(() => {
-                    document.querySelectorAll(".notes-bullet-input").forEach(autoResizeNoteTextarea);
-                }, 260);
-            }
         };
 
-        function autoResizeNoteTextarea(el) {
-            if (!el) return;
-            el.style.height = "auto";
-            el.style.height = el.scrollHeight + "px";
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
         }
 
         function renderNotesUI() {
@@ -1287,28 +1338,17 @@
                 li.className = "notes-bullet";
                 li.innerHTML = `
                     <span class="notes-bullet-dot">•</span>
-                    <textarea class="notes-bullet-input" rows="1"
-                        placeholder="Write a note…"
+                    <div class="notes-bullet-input" contenteditable="true"
                         data-id="${item.id}"
+                        data-placeholder="Write a note…"
                         oninput="onNoteInput(this)"
-                        onkeydown="onNoteKeydown(event, this)">${escapeHtml(item.text)}</textarea>
+                        onfocus="onNoteFocus(this)"
+                        onkeydown="onNoteKeydown(event, this)"
+                        onpaste="onNotePaste(event, this)">${item.text || ""}</div>
                     <button class="notes-bullet-delete" onclick="deleteNoteBullet('${item.id}')" title="Delete bullet">✕</button>
                 `;
                 list.appendChild(li);
             });
-
-            requestAnimationFrame(() => {
-                document.querySelectorAll(".notes-bullet-input").forEach(autoResizeNoteTextarea);
-            });
-        }
-
-        function escapeHtml(str) {
-            return String(str)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;")
-                .replace(/'/g, "&#039;");
         }
 
         window.addNoteBullet = () => {
@@ -1316,11 +1356,10 @@
             renderNotesUI();
             saveData();
 
-            const inputs = document.querySelectorAll(".notes-bullet-input");
-            if (inputs.length > 0) {
-                const last = inputs[inputs.length - 1];
+            const editors = document.querySelectorAll(".notes-bullet-input");
+            if (editors.length > 0) {
+                const last = editors[editors.length - 1];
                 last.focus();
-                autoResizeNoteTextarea(last);
             }
         };
 
@@ -1328,19 +1367,23 @@
             const idx = notesItems.findIndex(n => n.id === id);
             if (idx !== -1) {
                 notesItems.splice(idx, 1);
+                if (activeNoteId === id) activeNoteId = null;
                 renderNotesUI();
                 saveData();
             }
         };
 
-        window.onNoteInput = (inputEl) => {
-            autoResizeNoteTextarea(inputEl);
+        function onNoteFocus(el) {
+            activeNoteId = el.getAttribute("data-id");
+        }
 
-            const id = inputEl.getAttribute("data-id");
+        window.onNoteInput = (el) => {
+            const id = el.getAttribute("data-id");
             const idx = notesItems.findIndex(n => n.id === id);
             if (idx === -1) return;
 
-            notesItems[idx].text = inputEl.value;
+            // Store the HTML so formatting persists
+            notesItems[idx].text = el.innerHTML;
 
             const hint = document.getElementById("notes-saved-hint");
             hint.innerText = "Saving…";
@@ -1352,11 +1395,108 @@
             }, 500);
         };
 
+        // Enter → new bullet, Shift+Enter → line break inside the same bullet
         window.onNoteKeydown = (event, el) => {
             if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 addNoteBullet();
             }
+        };
+
+        // Paste as plain text (avoids dumping arbitrary HTML/styles into the note)
+        window.onNotePaste = (event, el) => {
+            event.preventDefault();
+            const text = (event.clipboardData || window.clipboardData).getData("text/plain");
+            document.execCommand("insertText", false, text);
+        };
+
+        // --- FORMATTING TOOLBAR ---
+        function handleSelectionChange() {
+            const selection = window.getSelection();
+            const toolbar = document.getElementById("notes-format-toolbar");
+
+            if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+                hideFormatToolbar();
+                return;
+            }
+
+            const range = selection.getRangeAt(0);
+            const container = range.commonAncestorContainer;
+            const containerEl = container.nodeType === 1 ? container : container.parentElement;
+
+            // Only show the toolbar if the selection is inside a note bullet
+            const bullet = containerEl ? containerEl.closest(".notes-bullet-input") : null;
+            if (!bullet) {
+                hideFormatToolbar();
+                return;
+            }
+
+            // Remember which bullet is active so applyNoteFormat targets it
+            activeNoteId = bullet.getAttribute("data-id");
+
+            const rect = range.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) {
+                hideFormatToolbar();
+                return;
+            }
+
+            toolbar.classList.add("visible");
+
+            // Position above the selection, clamped to the viewport
+            const toolbarRect = toolbar.getBoundingClientRect();
+            let left = rect.left + rect.width / 2 - toolbarRect.width / 2 + window.scrollX;
+            let top = rect.top - toolbarRect.height - 8 + window.scrollY;
+
+            // Clamp horizontally
+            const maxLeft = window.scrollX + document.documentElement.clientWidth - toolbarRect.width - 8;
+            if (left < window.scrollX + 8) left = window.scrollX + 8;
+            if (left > maxLeft) left = maxLeft;
+
+            // If no room above, place below
+            if (top < window.scrollY) {
+                top = rect.bottom + 8 + window.scrollY;
+            }
+
+            toolbar.style.left = left + "px";
+            toolbar.style.top = top + "px";
+
+            updateToolbarActiveStates();
+        }
+
+        function hideFormatToolbar() {
+            const toolbar = document.getElementById("notes-format-toolbar");
+            if (toolbar) toolbar.classList.remove("visible");
+        }
+
+        function updateToolbarActiveStates() {
+            const toolbar = document.getElementById("notes-format-toolbar");
+            ["bold", "italic", "underline", "strikeThrough"].forEach(cmd => {
+                const btn = toolbar.querySelector(`[data-cmd="${cmd}"]`);
+                if (!btn) return;
+                try {
+                    if (document.queryCommandState(cmd)) btn.classList.add("active");
+                    else btn.classList.remove("active");
+                } catch (e) { /* ignore */ }
+            });
+        }
+
+        window.applyNoteFormat = (cmd) => {
+            // Restore focus to the active bullet before applying the command
+            if (activeNoteId) {
+                const editor = document.querySelector(`.notes-bullet-input[data-id="${activeNoteId}"]`);
+                if (editor) editor.focus();
+            }
+
+            document.execCommand(cmd, false, null);
+
+            // Persist the change
+            if (activeNoteId) {
+                const editor = document.querySelector(`.notes-bullet-input[data-id="${activeNoteId}"]`);
+                if (editor) onNoteInput(editor);
+            }
+
+            // Keep the selection alive for repeated formatting
+            updateToolbarActiveStates();
         };
 
         // --- UI UPDATE ---
