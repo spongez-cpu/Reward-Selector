@@ -130,8 +130,10 @@
         .spinner-box { display: flex; flex-direction: column; gap: 10px; margin: 20px 0; padding: 12px; background: #fafafa; border-radius: 8px; border: 3px solid #3498db; }
         .spinner-item { background: white; border: 2px solid #ddd; padding: 12px; border-radius: 6px; font-size: 16px; font-weight: bold; color: #333; text-align: center; transition: all 0.1s ease; }
         .spinner-item.active { border: 3px solid #3498db; background-color: #ebf5fb; color: #2980b9; transform: scale(1.02); box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3); }
+        .spinner-item.winner { border: 3px solid #f1c40f; background-color: #fef9e7; color: #b7950b; transform: scale(1.05); box-shadow: 0 6px 16px rgba(241, 196, 15, 0.45); }
         #spin-btn { background-color: #9b59b6; width: 100%; margin-top: 5px; }
         #spin-btn:hover { background-color: #8e44ad; }
+        #spin-btn:disabled { opacity: 0.6; cursor: default; }
         #result { font-weight: bold; color: #8e44ad; margin-top: 15px; font-size: 18px; }
 
         .reset-buttons-group { display: flex; gap: 10px; margin-top: 10px; }
@@ -432,9 +434,9 @@
         <!-- SPINNER -->
         <div class="container">
             <h1>Spin for Rewards! 🎰</h1>
-            <p>Cost to spin: <strong>1 Coin</strong></p>
+            <p>Cost to spin: <strong>2 Coins</strong></p>
             <div class="spinner-box" id="spinner-box"></div>
-            <button id="spin-btn" onclick="spinWheel()">Spin the List! (-1 Coin)</button>
+            <button id="spin-btn" onclick="spinWheel()">Spin the List! (-2 Coins)</button>
             <div id="result"></div>
             <div class="reset-buttons-group">
                 <button class="reset-coins-btn" onclick="resetCoinsOnly()">Reset Coins (0)</button>
@@ -571,6 +573,14 @@
         const CHANCE_UNLIMITED = 0.70;
         const CHANCE_LIMITED = 0.30;
 
+        // --- SPIN COST ---
+        const SPIN_COST = 2;
+
+        // --- SPINNER WINNER HOLD ---
+        // How long the winning item stays highlighted after landing (ms).
+        // The highlight also stays until the next spin begins.
+        const SPINNER_HOLD_MS = 3500;
+
         // --- STATE ---
         let currentUser = "";
         let displayUsername = "";
@@ -608,6 +618,20 @@
 
         // Notes drag-to-reorder state
         let draggedNoteId = null;
+
+        // --- SPINNER WINNER STATE ---
+        let spinnerWinnerId = null;
+        let spinnerWinnerHoldTimer = null;
+
+        let spinnerStableIds = {};
+        let spinnerStableIdCounter = 0;
+
+        function getStableSpinnerId(originalIndex) {
+            if (!spinnerStableIds[originalIndex]) {
+                spinnerStableIds[originalIndex] = "spin_" + (++spinnerStableIdCounter);
+            }
+            return spinnerStableIds[originalIndex];
+        }
 
         // --- REWARD HELPERS ---
         function isRewardAvailable(reward) {
@@ -1370,7 +1394,6 @@
                 list.appendChild(li);
             });
 
-            // Wire up drag-to-reorder on the freshly rendered rows
             list.querySelectorAll(".notes-bullet").forEach(li => {
                 li.addEventListener("dragstart", onNoteDragStart);
                 li.addEventListener("dragover", onNoteDragOver);
@@ -1402,14 +1425,12 @@
             }
         };
 
-        // Move a bullet one position up (-1) or down (+1)
         window.moveNoteBullet = (id, direction) => {
             const idx = notesItems.findIndex(n => n.id === id);
             if (idx === -1) return;
             const newIdx = idx + direction;
             if (newIdx < 0 || newIdx >= notesItems.length) return;
 
-            // Swap
             const [item] = notesItems.splice(idx, 1);
             notesItems.splice(newIdx, 0, item);
 
@@ -1679,13 +1700,12 @@
 
             renderOnHandUI();
             renderNotesUI();
-            updateSpinnerUI();
+
+            updateSpinnerUI(-1, true);
         }
 
         // --- SPINNER ---
-        let sortedOrder = [];
-
-        function updateSpinnerUI(activeIndex = -1) {
+        function updateSpinnerUI(activeIndex = -1, preserveWinner = false) {
             const spinnerBox = document.getElementById("spinner-box");
             spinnerBox.innerHTML = "";
             sortedOrder = getSortedAvailableRewards();
@@ -1694,12 +1714,31 @@
                 spinnerBox.innerHTML = "<p style='color: #888;'>No rewards available to spin!</p>";
                 return;
             }
-            sortedOrder.forEach(({ reward }, visualIndex) => {
+
+            sortedOrder.forEach(({ reward, originalIndex }, visualIndex) => {
                 const div = document.createElement("div");
-                div.className = "spinner-item" + (visualIndex === activeIndex ? " active" : "");
+                let classes = "spinner-item";
+                if (visualIndex === activeIndex) classes += " active";
+
+                const stableId = getStableSpinnerId(originalIndex);
+                if (preserveWinner && spinnerWinnerId && stableId === spinnerWinnerId) {
+                    classes += " winner";
+                }
+
+                div.className = classes;
+                div.setAttribute("data-stable-id", stableId);
                 div.innerText = reward.text;
                 spinnerBox.appendChild(div);
             });
+        }
+
+        function clearSpinnerWinner() {
+            spinnerWinnerId = null;
+            if (spinnerWinnerHoldTimer) {
+                clearTimeout(spinnerWinnerHoldTimer);
+                spinnerWinnerHoldTimer = null;
+            }
+            document.querySelectorAll(".spinner-item.winner").forEach(el => el.classList.remove("winner"));
         }
 
         function pickWeightedReward(available) {
@@ -1722,8 +1761,8 @@
 
         window.spinWheel = () => {
             if (isSpinning) return;
-            if (studyCoins < 1) {
-                alert("Not enough coins! Work more to earn coins.");
+            if (studyCoins < SPIN_COST) {
+                alert(`Not enough coins! You need ${SPIN_COST} coins to spin. Work more to earn coins.`);
                 return;
             }
 
@@ -1733,16 +1772,22 @@
                 return;
             }
 
-            studyCoins -= 1;
+            clearSpinnerWinner();
+
+            studyCoins -= SPIN_COST;
             saveData();
             updateUI();
 
             isSpinning = true;
+            const spinBtn = document.getElementById("spin-btn");
+            spinBtn.disabled = true;
+
             document.getElementById("result").innerText = "Selecting a reward...";
 
             const winnerEntry = pickWeightedReward(available);
             const winningReward = winnerEntry.reward;
             const winningOriginalIndex = winnerEntry.originalIndex;
+            const winningStableId = getStableSpinnerId(winningOriginalIndex);
 
             let winningVisualIndex = available.findIndex(
                 (e) => e.originalIndex === winningOriginalIndex
@@ -1756,7 +1801,7 @@
             let step = 0;
 
             function animateSpin() {
-                updateSpinnerUI(currentIndex);
+                updateSpinnerUI(currentIndex, false);
                 currentIndex = (currentIndex + 1) % total;
                 step++;
 
@@ -1764,7 +1809,8 @@
                     if (step > totalSteps - 12) speed += 35;
                     setTimeout(animateSpin, speed);
                 } else {
-                    updateSpinnerUI(winningVisualIndex);
+                    spinnerWinnerId = winningStableId;
+                    updateSpinnerUI(winningVisualIndex, true);
 
                     addOnHandReward(winningReward);
 
@@ -1782,10 +1828,18 @@
                     } else {
                         document.getElementById("result").innerText = `🎉 Reward Won: ${winningReward.text}!`;
                     }
-                    
+
                     isSpinning = false;
+                    spinBtn.disabled = false;
 
                     updateUI();
+
+                    if (spinnerWinnerHoldTimer) clearTimeout(spinnerWinnerHoldTimer);
+                    spinnerWinnerHoldTimer = setTimeout(() => {
+                        spinnerWinnerId = null;
+                        spinnerWinnerHoldTimer = null;
+                        document.querySelectorAll(".spinner-item.winner").forEach(el => el.classList.remove("winner"));
+                    }, SPINNER_HOLD_MS);
                 }
             }
             animateSpin();
@@ -1811,6 +1865,9 @@
                 notesItems = [];
                 notesExpanded = false;
                 setNotesExpanded(false, false);
+                clearSpinnerWinner();
+                spinnerStableIds = {};
+                spinnerStableIdCounter = 0;
                 saveData();
                 updateUI();
             }
