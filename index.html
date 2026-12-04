@@ -577,8 +577,6 @@
         const SPIN_COST = 2;
 
         // --- SPINNER WINNER HOLD ---
-        // How long the winning item stays highlighted after landing (ms).
-        // The highlight also stays until the next spin begins.
         const SPINNER_HOLD_MS = 3500;
 
         // --- STATE ---
@@ -586,10 +584,10 @@
         let displayUsername = "";
         let studyCoins = 0;
         let totalHoursStudied = 0;
-        let rewards = []; // { text, link, qty }  qty === null => unlimited
-        let units = [];   // { name, hours, color }
-        let onHandRewards = []; // { id, text, link, wonAt }
-        let notesItems = [];    // { id, text }  text can be HTML (rich text)
+        let rewards = [];
+        let units = [];
+        let onHandRewards = [];
+        let notesItems = [];
         let notesExpanded = false;
 
         let dailyHistory = {}; 
@@ -610,19 +608,14 @@
         let ytApiReady = false;
         let ytHasPlayedOnce = false;
 
-        // Debounced notes save
         let notesSaveTimer = null;
-
-        // Notes rich-text: remember which bullet is focused
         let activeNoteId = null;
-
-        // Notes drag-to-reorder state
         let draggedNoteId = null;
 
-        // --- SPINNER WINNER STATE ---
+        // --- SPINNER STATE ---
+        let sortedOrder = [];
         let spinnerWinnerId = null;
         let spinnerWinnerHoldTimer = null;
-
         let spinnerStableIds = {};
         let spinnerStableIdCounter = 0;
 
@@ -764,6 +757,11 @@
                 document.getElementById("username-display").innerText = displayUsername;
                 document.getElementById("profile-screen").style.display = "none";
                 document.getElementById("app-screen").style.display = "flex";
+
+                spinnerWinnerId = null;
+                spinnerStableIds = {};
+                spinnerStableIdCounter = 0;
+                if (spinnerWinnerHoldTimer) { clearTimeout(spinnerWinnerHoldTimer); spinnerWinnerHoldTimer = null; }
 
                 setNotesExpanded(notesExpanded, false);
                 renderNotesUI();
@@ -1259,18 +1257,19 @@
             let reason = select.value;
             if (!reason) {
                 errorEl.innerText = "Please select a reason.";
-                return;
+                return; // Keep modal open so they can pick
             }
 
             if (reason === "Other (see below)") {
                 const custom = customInput.value.trim();
                 if (!custom) {
                     errorEl.innerText = "Please describe your reason.";
-                    return;
+                    return; // Keep modal open so they can type
                 }
                 reason = custom;
             }
 
+            // Validation passed — award the coin, close the modal, update UI
             studyCoins += 1;
             saveData();
             updateUI();
@@ -1331,7 +1330,7 @@
             });
         }
 
-        // --- NOTES (reorderable rich-text bullet points) ---
+        // --- NOTES ---
         function setNotesExpanded(expanded, persist = true) {
             notesExpanded = expanded;
             const box = document.getElementById("notes-box");
@@ -1438,7 +1437,6 @@
             saveData();
         };
 
-        // --- Notes drag-and-drop reorder ---
         function onNoteDragStart(e) {
             const li = e.currentTarget;
             draggedNoteId = li.getAttribute("data-id");
@@ -1522,7 +1520,6 @@
             document.execCommand("insertText", false, text);
         };
 
-        // --- FORMATTING TOOLBAR ---
         function handleSelectionChange() {
             const selection = window.getSelection();
             const toolbar = document.getElementById("notes-format-toolbar");
@@ -1700,13 +1697,14 @@
 
             renderOnHandUI();
             renderNotesUI();
-
             updateSpinnerUI(-1, true);
         }
 
         // --- SPINNER ---
         function updateSpinnerUI(activeIndex = -1, preserveWinner = false) {
             const spinnerBox = document.getElementById("spinner-box");
+            if (!spinnerBox) return;
+
             spinnerBox.innerHTML = "";
             sortedOrder = getSortedAvailableRewards();
 
