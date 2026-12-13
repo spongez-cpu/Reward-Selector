@@ -131,9 +131,16 @@
         .spinner-item { background: white; border: 2px solid #ddd; padding: 12px; border-radius: 6px; font-size: 16px; font-weight: bold; color: #333; text-align: center; transition: all 0.1s ease; }
         .spinner-item.active { border: 3px solid #3498db; background-color: #ebf5fb; color: #2980b9; transform: scale(1.02); box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3); }
         .spinner-item.winner { border: 3px solid #f1c40f; background-color: #fef9e7; color: #b7950b; transform: scale(1.05); box-shadow: 0 6px 16px rgba(241, 196, 15, 0.45); }
-        #spin-btn { background-color: #9b59b6; width: 100%; margin-top: 5px; }
+
+        .spinner-actions-group { display: flex; gap: 10px; margin-top: 5px; }
+        .spinner-actions-group button { flex: 1; }
+        #spin-btn { background-color: #9b59b6; }
         #spin-btn:hover { background-color: #8e44ad; }
         #spin-btn:disabled { opacity: 0.6; cursor: default; }
+        #choose-reward-btn { background-color: #16a085; }
+        #choose-reward-btn:hover { background-color: #138d75; }
+        #choose-reward-btn:disabled { opacity: 0.6; cursor: default; }
+
         #result { font-weight: bold; color: #8e44ad; margin-top: 15px; font-size: 18px; }
 
         .reset-buttons-group { display: flex; gap: 10px; margin-top: 10px; }
@@ -305,6 +312,25 @@
             width: 1px; background: #e8d77a; margin: 3px 2px;
         }
 
+        /* Choose-reward modal list */
+        .choose-reward-list {
+            max-height: 240px; overflow-y: auto;
+            margin: 0 0 15px 0; padding: 0;
+            list-style: none; text-align: left;
+        }
+        .choose-reward-option {
+            display: flex; align-items: center; gap: 10px;
+            padding: 10px 12px; margin-bottom: 6px;
+            background: #f9f9f9; border: 2px solid #e0e0e0;
+            border-radius: 6px; cursor: pointer;
+            transition: background 0.12s ease, border-color 0.12s ease;
+        }
+        .choose-reward-option:hover { background: #eafaf1; border-color: #2ecc71; }
+        .choose-reward-option.selected { background: #d5f5e3; border-color: #2ecc71; box-shadow: 0 0 0 2px rgba(46, 204, 113, 0.3); }
+        .choose-reward-option input[type="radio"] { accent-color: #2ecc71; flex-shrink: 0; }
+        .choose-reward-option .cr-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: bold; color: #333; }
+        .choose-reward-empty { color: #95a5a6; font-size: 13px; padding: 10px; text-align: center; }
+
         /* Modal & Loading */
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 100; }
         .modal-content { background: white; padding: 25px; border-radius: 12px; width: 90%; max-width: 350px; text-align: center; }
@@ -434,9 +460,12 @@
         <!-- SPINNER -->
         <div class="container">
             <h1>Spin for Rewards! 🎰</h1>
-            <p>Cost to spin: <strong>2 Coins</strong></p>
+            <p>Cost: <strong>2 Coins</strong> per spin or pick</p>
             <div class="spinner-box" id="spinner-box"></div>
-            <button id="spin-btn" onclick="spinWheel()">Spin the List! (-2 Coins)</button>
+            <div class="spinner-actions-group">
+                <button id="spin-btn" onclick="spinWheel()">Spin! (-2 Coins)</button>
+                <button id="choose-reward-btn" onclick="openChooseRewardModal()">Choose Reward (-2 Coins)</button>
+            </div>
             <div id="result"></div>
             <div class="reset-buttons-group">
                 <button class="reset-coins-btn" onclick="resetCoinsOnly()">Reset Coins (0)</button>
@@ -545,11 +574,26 @@
         </div>
     </div>
 
+    <!-- CHOOSE REWARD MODAL -->
+    <div class="modal" id="choose-reward-modal">
+        <div class="modal-content">
+            <h2 style="margin-top: 0; color: #333;">Choose a Reward 🎯</h2>
+            <p style="color: #666; font-size: 13px; margin-bottom: 15px;">Pick the reward you want. Costs <strong>2 Coins</strong>.</p>
+            <ul class="choose-reward-list" id="choose-reward-list"></ul>
+            <p id="choose-reward-error" style="color: #e74c3c; font-size: 13px; margin-bottom: 10px;"></p>
+            <div style="display: flex; gap: 10px;">
+                <button onclick="closeChooseRewardModal()" style="background-color: #95a5a6; flex: 1;">Cancel</button>
+                <button onclick="confirmChooseReward()" style="flex: 1; background-color: #16a085;">Claim (-2 Coins)</button>
+            </div>
+        </div>
+    </div>
+
     <!-- FIREBASE SDK -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
+        
         // Your web app's Firebase configuration
         // For Firebase JS SDK v7.20.0 and later, measurementId is optional
         const firebaseConfig = {
@@ -618,6 +662,9 @@
         let spinnerWinnerHoldTimer = null;
         let spinnerStableIds = {};
         let spinnerStableIdCounter = 0;
+
+        // --- CHOOSE REWARD STATE ---
+        let selectedChooseRewardIndex = -1;
 
         function getStableSpinnerId(originalIndex) {
             if (!spinnerStableIds[originalIndex]) {
@@ -1257,24 +1304,117 @@
             let reason = select.value;
             if (!reason) {
                 errorEl.innerText = "Please select a reason.";
-                return; // Keep modal open so they can pick
+                return;
             }
 
             if (reason === "Other (see below)") {
                 const custom = customInput.value.trim();
                 if (!custom) {
                     errorEl.innerText = "Please describe your reason.";
-                    return; // Keep modal open so they can type
+                    return;
                 }
                 reason = custom;
             }
 
-            // Validation passed — award the coin, close the modal, update UI
             studyCoins += 1;
             saveData();
             updateUI();
             closeOverrideModal();
             document.getElementById("result").innerText = `✅ Override used (+1 coin): ${reason}`;
+        };
+
+        // --- CHOOSE REWARD (instead of spinning) ---
+        window.openChooseRewardModal = () => {
+            if (isSpinning) return;
+            if (studyCoins < SPIN_COST) {
+                alert(`Not enough coins! You need ${SPIN_COST} coins. Work more to earn coins.`);
+                return;
+            }
+
+            const available = getSortedAvailableRewards();
+            if (available.length === 0) {
+                alert("No rewards available! Add a reward or restock an existing one.");
+                return;
+            }
+
+            selectedChooseRewardIndex = -1;
+            document.getElementById("choose-reward-error").innerText = "";
+
+            const list = document.getElementById("choose-reward-list");
+            list.innerHTML = "";
+
+            available.forEach(({ reward, originalIndex }, visualIndex) => {
+                const li = document.createElement("li");
+                li.className = "choose-reward-option";
+                li.setAttribute("data-original-index", originalIndex);
+                li.innerHTML = `
+                    <input type="radio" name="choose-reward-radio" value="${originalIndex}">
+                    <span class="cr-name">${reward.text}</span>
+                `;
+                li.addEventListener("click", () => {
+                    document.querySelectorAll(".choose-reward-option").forEach(el => el.classList.remove("selected"));
+                    li.classList.add("selected");
+                    li.querySelector("input[type='radio']").checked = true;
+                    selectedChooseRewardIndex = originalIndex;
+                });
+                list.appendChild(li);
+            });
+
+            document.getElementById("choose-reward-modal").style.display = "flex";
+        };
+
+        window.closeChooseRewardModal = () => {
+            document.getElementById("choose-reward-modal").style.display = "none";
+            selectedChooseRewardIndex = -1;
+        };
+
+        window.confirmChooseReward = () => {
+            const errorEl = document.getElementById("choose-reward-error");
+            errorEl.innerText = "";
+
+            if (selectedChooseRewardIndex === -1) {
+                errorEl.innerText = "Please select a reward first.";
+                return;
+            }
+
+            if (studyCoins < SPIN_COST) {
+                errorEl.innerText = `Not enough coins! You need ${SPIN_COST}.`;
+                return;
+            }
+
+            const idx = selectedChooseRewardIndex;
+            const reward = rewards[idx];
+
+            if (!reward || !isRewardAvailable(reward)) {
+                errorEl.innerText = "That reward is no longer available. Please pick another.";
+                return;
+            }
+
+            // Clear any spinner winner highlight (this wasn't a spin)
+            clearSpinnerWinner();
+
+            // Deduct the cost
+            studyCoins -= SPIN_COST;
+
+            // Award the chosen reward
+            addOnHandReward(reward);
+
+            if (reward.qty !== null && reward.qty !== undefined) {
+                reward.qty -= 1;
+                if (reward.qty <= 0) {
+                    rewards.splice(idx, 1);
+                }
+            }
+
+            saveData();
+            closeChooseRewardModal();
+            updateUI();
+
+            if (reward.link) {
+                document.getElementById("result").innerHTML = `✅ Chosen Reward: ${reward.text}! <br><br><a href="${reward.link}" target="_blank" class="link-btn" style="font-size:16px; padding:10px 20px;">🔗 Claim Your Reward</a>`;
+            } else {
+                document.getElementById("result").innerText = `✅ Chosen Reward: ${reward.text}!`;
+            }
         };
 
         // --- REWARDS ON HAND ---
@@ -1778,7 +1918,9 @@
 
             isSpinning = true;
             const spinBtn = document.getElementById("spin-btn");
+            const chooseBtn = document.getElementById("choose-reward-btn");
             spinBtn.disabled = true;
+            chooseBtn.disabled = true;
 
             document.getElementById("result").innerText = "Selecting a reward...";
 
@@ -1829,6 +1971,7 @@
 
                     isSpinning = false;
                     spinBtn.disabled = false;
+                    chooseBtn.disabled = false;
 
                     updateUI();
 
@@ -1866,6 +2009,7 @@
                 clearSpinnerWinner();
                 spinnerStableIds = {};
                 spinnerStableIdCounter = 0;
+                selectedChooseRewardIndex = -1;
                 saveData();
                 updateUI();
             }
