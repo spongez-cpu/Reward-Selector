@@ -132,14 +132,36 @@
         .spinner-item.active { border: 3px solid #3498db; background-color: #ebf5fb; color: #2980b9; transform: scale(1.02); box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3); }
         .spinner-item.winner { border: 3px solid #f1c40f; background-color: #fef9e7; color: #b7950b; transform: scale(1.05); box-shadow: 0 6px 16px rgba(241, 196, 15, 0.45); }
 
-        .spinner-actions-group { display: flex; gap: 10px; margin-top: 5px; }
-        .spinner-actions-group button { flex: 1; }
-        #spin-btn { background-color: #9b59b6; }
+        /* Spinner section wrapper, so we can place the corner override button */
+        .spinner-section {
+            position: relative;
+        }
+
+        /* Corner override (choose reward) button */
+        #choose-reward-btn {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 40px;
+            height: 40px;
+            padding: 0;
+            border-radius: 50%;
+            font-size: 18px;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #16a085;
+            color: white;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.2);
+            z-index: 10;
+        }
+        #choose-reward-btn:hover { background-color: #138d75; }
+        #choose-reward-btn:disabled { opacity: 0.5; cursor: default; }
+
+        #spin-btn { background-color: #9b59b6; width: 100%; margin-top: 5px; }
         #spin-btn:hover { background-color: #8e44ad; }
         #spin-btn:disabled { opacity: 0.6; cursor: default; }
-        #choose-reward-btn { background-color: #16a085; }
-        #choose-reward-btn:hover { background-color: #138d75; }
-        #choose-reward-btn:disabled { opacity: 0.6; cursor: default; }
 
         #result { font-weight: bold; color: #8e44ad; margin-top: 15px; font-size: 18px; }
 
@@ -458,14 +480,13 @@
         </div>
 
         <!-- SPINNER -->
-        <div class="container">
+        <div class="container spinner-section">
             <h1>Spin for Rewards! 🎰</h1>
             <p>Cost: <strong>2 Coins</strong> per spin or pick</p>
+            <!-- Corner "choose reward" override button -->
+            <button id="choose-reward-btn" onclick="openChooseRewardModal()" title="Choose a reward instead of spinning (-2 Coins)">🎯</button>
             <div class="spinner-box" id="spinner-box"></div>
-            <div class="spinner-actions-group">
-                <button id="spin-btn" onclick="spinWheel()">Spin! (-2 Coins)</button>
-                <button id="choose-reward-btn" onclick="openChooseRewardModal()">Choose Reward (-2 Coins)</button>
-            </div>
+            <button id="spin-btn" onclick="spinWheel()">Spin! (-2 Coins)</button>
             <div id="result"></div>
             <div class="reset-buttons-group">
                 <button class="reset-coins-btn" onclick="resetCoinsOnly()">Reset Coins (0)</button>
@@ -1343,7 +1364,7 @@
             const list = document.getElementById("choose-reward-list");
             list.innerHTML = "";
 
-            available.forEach(({ reward, originalIndex }, visualIndex) => {
+            available.forEach(({ reward, originalIndex }) => {
                 const li = document.createElement("li");
                 li.className = "choose-reward-option";
                 li.setAttribute("data-original-index", originalIndex);
@@ -1390,13 +1411,10 @@
                 return;
             }
 
-            // Clear any spinner winner highlight (this wasn't a spin)
             clearSpinnerWinner();
 
-            // Deduct the cost
             studyCoins -= SPIN_COST;
 
-            // Award the chosen reward
             addOnHandReward(reward);
 
             if (reward.qty !== null && reward.qty !== undefined) {
