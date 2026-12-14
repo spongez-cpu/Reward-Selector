@@ -187,6 +187,11 @@
         .playlist-box iframe { border-radius: 8px; display: block; }
         .playlist-hint { font-size: 12px; color: #888; margin-top: 6px; }
 
+        /* Reward price hint */
+        .reward-price-hint {
+            font-size: 12px; color: #888; margin: 4px 0 0 0; text-align: left;
+        }
+
         /* On-Hand Rewards Styles */
         .onhand-empty {
             color: #95a5a6; font-size: 13px; padding: 8px 0; margin: 0;
@@ -475,6 +480,7 @@
                         placeholder="Qty"
                         style="display: none; width: 90px; padding: 10px; border: 2px solid #ddd; border-radius: 6px; font-size: 16px;">
                 </div>
+                <p class="reward-price-hint">Note: the product should be $199.99 or less.</p>
             </div>
             <ul id="reward-list"></ul>
         </div>
@@ -614,7 +620,6 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-        
         // Your web app's Firebase configuration
         // For Firebase JS SDK v7.20.0 and later, measurementId is optional
         const firebaseConfig = {
