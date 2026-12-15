@@ -132,13 +132,13 @@
         .spinner-item.active { border: 3px solid #3498db; background-color: #ebf5fb; color: #2980b9; transform: scale(1.02); box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3); }
         .spinner-item.winner { border: 3px solid #f1c40f; background-color: #fef9e7; color: #b7950b; transform: scale(1.05); box-shadow: 0 6px 16px rgba(241, 196, 15, 0.45); }
 
-        /* Spinner section wrapper, so we can place the corner override button */
+        /* Spinner section wrapper, so we can place the corner lock button */
         .spinner-section {
             position: relative;
         }
 
-        /* Corner override (choose reward) button */
-        #choose-reward-btn {
+        /* Corner lock/unlock button */
+        #lock-reward-btn {
             position: absolute;
             top: 8px;
             right: 8px;
@@ -156,8 +156,27 @@
             box-shadow: 0 3px 8px rgba(0,0,0,0.2);
             z-index: 10;
         }
-        #choose-reward-btn:hover { background-color: #138d75; }
-        #choose-reward-btn:disabled { opacity: 0.5; cursor: default; }
+        #lock-reward-btn:hover { background-color: #138d75; }
+        #lock-reward-btn:disabled { opacity: 0.5; cursor: default; }
+
+        /* Locked state: gold-ish */
+        #lock-reward-btn.locked {
+            background-color: #f39c12;
+        }
+        #lock-reward-btn.locked:hover { background-color: #d68910; }
+
+        /* Locked-in banner */
+        .locked-banner {
+            display: none;
+            font-size: 13px;
+            color: #b9770e;
+            background: #fef5e7;
+            border: 1px solid #f5cba7;
+            border-radius: 6px;
+            padding: 6px 10px;
+            margin: 0 0 8px 0;
+        }
+        .locked-banner.visible { display: block; }
 
         #spin-btn { background-color: #9b59b6; width: 100%; margin-top: 5px; }
         #spin-btn:hover { background-color: #8e44ad; }
@@ -339,7 +358,7 @@
             width: 1px; background: #e8d77a; margin: 3px 2px;
         }
 
-        /* Choose-reward modal list */
+        /* Choose-reward (lock) modal list */
         .choose-reward-list {
             max-height: 240px; overflow-y: auto;
             margin: 0 0 15px 0; padding: 0;
@@ -488,9 +507,10 @@
         <!-- SPINNER -->
         <div class="container spinner-section">
             <h1>Spin for Rewards! 🎰</h1>
-            <p>Cost: <strong>2 Coins</strong> per spin or pick</p>
-            <!-- Corner "choose reward" override button -->
-            <button id="choose-reward-btn" onclick="openChooseRewardModal()" title="Choose a reward instead of spinning (-2 Coins)">🔧</button>
+            <p>Cost: <strong>2 Coins</strong> per spin</p>
+            <div class="locked-banner" id="locked-banner"></div>
+            <!-- Corner lock/unlock button -->
+            <button id="lock-reward-btn" onclick="handleLockButton()" title="Lock in a reward so the spin lands on it">🔒</button>
             <div class="spinner-box" id="spinner-box"></div>
             <button id="spin-btn" onclick="spinWheel()">Spin! (-2 Coins)</button>
             <div id="result"></div>
@@ -601,16 +621,16 @@
         </div>
     </div>
 
-    <!-- CHOOSE REWARD MODAL -->
+    <!-- LOCK REWARD MODAL -->
     <div class="modal" id="choose-reward-modal">
         <div class="modal-content">
-            <h2 style="margin-top: 0; color: #333;">Choose a Reward 🎯</h2>
-            <p style="color: #666; font-size: 13px; margin-bottom: 15px;">Pick the reward you want. Costs <strong>2 Coins</strong>.</p>
+            <h2 style="margin-top: 0; color: #333;">Lock in a Reward 🔒</h2>
+            <p style="color: #666; font-size: 13px; margin-bottom: 15px;">Pick an <strong>unlimited</strong> reward — the next spin will always land on it. Costs <strong>2 Coins</strong>.</p>
             <ul class="choose-reward-list" id="choose-reward-list"></ul>
             <p id="choose-reward-error" style="color: #e74c3c; font-size: 13px; margin-bottom: 10px;"></p>
             <div style="display: flex; gap: 10px;">
                 <button onclick="closeChooseRewardModal()" style="background-color: #95a5a6; flex: 1;">Cancel</button>
-                <button onclick="confirmChooseReward()" style="flex: 1; background-color: #16a085;">Claim (-2 Coins)</button>
+                <button onclick="confirmChooseReward()" style="flex: 1; background-color: #16a085;">Lock In</button>
             </div>
         </div>
     </div>
@@ -689,8 +709,10 @@
         let spinnerStableIds = {};
         let spinnerStableIdCounter = 0;
 
-        // --- CHOOSE REWARD STATE ---
-        let selectedChooseRewardIndex = -1;
+        // --- LOCK STATE ---
+        // lockedRewardText: null when unlocked, otherwise the text of the locked-in reward.
+        let lockedRewardText = null;
+        let selectedLockRewardIndex = -1;
 
         function getStableSpinnerId(originalIndex) {
             if (!spinnerStableIds[originalIndex]) {
@@ -719,6 +741,18 @@
             return rewards
                 .map((reward, originalIndex) => ({ reward, originalIndex }))
                 .sort((a, b) => a.reward.text.localeCompare(b.reward.text, undefined, { sensitivity: 'base' }));
+        }
+
+        // Find a live unlimited available reward matching lockedRewardText, or null.
+        function resolveLockedReward() {
+            if (!lockedRewardText) return null;
+            for (let i = 0; i < rewards.length; i++) {
+                const r = rewards[i];
+                if (r.text === lockedRewardText && isUnlimited(r) && isRewardAvailable(r)) {
+                    return { reward: r, originalIndex: i };
+                }
+            }
+            return null;
         }
 
         // --- SINGLE-USER LOCK HELPERS ---
@@ -816,9 +850,12 @@
                         notesItems = [];
                     }
                     notesExpanded = !!data.notesExpanded;
+
+                    lockedRewardText = data.lockedRewardText || null;
                 } else {
                     studyCoins = 0; totalHoursStudied = 0; rewards = []; units = []; dailyHistory = {};
                     onHandRewards = []; notesItems = []; notesExpanded = false;
+                    lockedRewardText = null;
                     await saveData();
                 }
 
@@ -954,7 +991,8 @@
                     dailyHistory: dailyHistory,
                     onHandRewards: onHandRewards,
                     notesItems: notesItems,
-                    notesExpanded: notesExpanded
+                    notesExpanded: notesExpanded,
+                    lockedRewardText: lockedRewardText
                 });
 
                 const oldDocRef = doc(db, "profiles", currentUser);
@@ -989,7 +1027,8 @@
                     dailyHistory: dailyHistory,
                     onHandRewards: onHandRewards,
                     notesItems: notesItems,
-                    notesExpanded: notesExpanded
+                    notesExpanded: notesExpanded,
+                    lockedRewardText: lockedRewardText
                 });
             } catch (e) {
                 console.error("Error saving data:", e);
@@ -1218,6 +1257,10 @@
 
         window.deleteReward = (index) => {
             rewards.splice(index, 1);
+            // If we deleted the locked reward, clear the lock
+            if (lockedRewardText && !resolveLockedReward()) {
+                lockedRewardText = null;
+            }
             saveData();
             updateUI();
         };
@@ -1238,8 +1281,13 @@
             }
 
             if (newText.trim() !== "") {
+                const oldText = rewards[index].text;
                 rewards[index].text = newText.trim();
                 rewards[index].link = finalLink;
+                // If we renamed the locked reward, update the lock text
+                if (lockedRewardText === oldText) {
+                    lockedRewardText = newText.trim();
+                }
                 saveData();
                 updateUI();
             }
@@ -1295,7 +1343,14 @@
                 qty = parseInt(select.value, 10);
             }
 
+            const wasLockedText = rewards[editingRewardQtyIndex].text;
             rewards[editingRewardQtyIndex].qty = qty;
+
+            // If we changed the locked reward to a limited qty, unlock it
+            if (lockedRewardText === wasLockedText && qty !== null && qty !== undefined) {
+                lockedRewardText = null;
+            }
+
             saveData();
             updateUI();
             closeRewardQtyModal();
@@ -1349,27 +1404,38 @@
             document.getElementById("result").innerText = `✅ Override used (+1 coin): ${reason}`;
         };
 
-        // --- CHOOSE REWARD (instead of spinning) ---
-        window.openChooseRewardModal = () => {
+        // --- LOCK / UNLOCK (corner button) ---
+        window.handleLockButton = () => {
             if (isSpinning) return;
-            if (studyCoins < SPIN_COST) {
-                alert(`Not enough coins! You need ${SPIN_COST} coins. Work more to earn coins.`);
+
+            // If currently locked -> unlock
+            if (lockedRewardText) {
+                lockedRewardText = null;
+                saveData();
+                updateUI();
                 return;
             }
 
-            const available = getSortedAvailableRewards();
-            if (available.length === 0) {
-                alert("No rewards available! Add a reward or restock an existing one.");
+            // Otherwise open the lock picker
+            openLockRewardModal();
+        };
+
+        function openLockRewardModal() {
+            const unlimitedAvailable = getSortedAvailableRewards()
+                .filter(({ reward }) => isUnlimited(reward));
+
+            if (unlimitedAvailable.length === 0) {
+                alert("No unlimited rewards available to lock in! Add or restock an unlimited reward first.");
                 return;
             }
 
-            selectedChooseRewardIndex = -1;
+            selectedLockRewardIndex = -1;
             document.getElementById("choose-reward-error").innerText = "";
 
             const list = document.getElementById("choose-reward-list");
             list.innerHTML = "";
 
-            available.forEach(({ reward, originalIndex }) => {
+            unlimitedAvailable.forEach(({ reward, originalIndex }) => {
                 const li = document.createElement("li");
                 li.className = "choose-reward-option";
                 li.setAttribute("data-original-index", originalIndex);
@@ -1381,63 +1447,40 @@
                     document.querySelectorAll(".choose-reward-option").forEach(el => el.classList.remove("selected"));
                     li.classList.add("selected");
                     li.querySelector("input[type='radio']").checked = true;
-                    selectedChooseRewardIndex = originalIndex;
+                    selectedLockRewardIndex = originalIndex;
                 });
                 list.appendChild(li);
             });
 
             document.getElementById("choose-reward-modal").style.display = "flex";
-        };
+        }
 
         window.closeChooseRewardModal = () => {
             document.getElementById("choose-reward-modal").style.display = "none";
-            selectedChooseRewardIndex = -1;
+            selectedLockRewardIndex = -1;
         };
 
         window.confirmChooseReward = () => {
             const errorEl = document.getElementById("choose-reward-error");
             errorEl.innerText = "";
 
-            if (selectedChooseRewardIndex === -1) {
+            if (selectedLockRewardIndex === -1) {
                 errorEl.innerText = "Please select a reward first.";
                 return;
             }
 
-            if (studyCoins < SPIN_COST) {
-                errorEl.innerText = `Not enough coins! You need ${SPIN_COST}.`;
-                return;
-            }
-
-            const idx = selectedChooseRewardIndex;
+            const idx = selectedLockRewardIndex;
             const reward = rewards[idx];
 
-            if (!reward || !isRewardAvailable(reward)) {
+            if (!reward || !isUnlimited(reward) || !isRewardAvailable(reward)) {
                 errorEl.innerText = "That reward is no longer available. Please pick another.";
                 return;
             }
 
-            clearSpinnerWinner();
-
-            studyCoins -= SPIN_COST;
-
-            addOnHandReward(reward);
-
-            if (reward.qty !== null && reward.qty !== undefined) {
-                reward.qty -= 1;
-                if (reward.qty <= 0) {
-                    rewards.splice(idx, 1);
-                }
-            }
-
+            lockedRewardText = reward.text;
             saveData();
             closeChooseRewardModal();
             updateUI();
-
-            if (reward.link) {
-                document.getElementById("result").innerHTML = `✅ Chosen Reward: ${reward.text}! <br><br><a href="${reward.link}" target="_blank" class="link-btn" style="font-size:16px; padding:10px 20px;">🔗 Claim Your Reward</a>`;
-            } else {
-                document.getElementById("result").innerText = `✅ Chosen Reward: ${reward.text}!`;
-            }
         };
 
         // --- REWARDS ON HAND ---
@@ -1861,6 +1904,33 @@
             renderOnHandUI();
             renderNotesUI();
             updateSpinnerUI(-1, true);
+            updateLockUI();
+        }
+
+        // --- LOCK UI ---
+        function updateLockUI() {
+            const lockBtn = document.getElementById("lock-reward-btn");
+            const banner = document.getElementById("locked-banner");
+
+            // Auto-clear the lock if the reward no longer exists / is no longer unlimited/available
+            if (lockedRewardText && !resolveLockedReward()) {
+                lockedRewardText = null;
+                saveData();
+            }
+
+            if (lockedRewardText) {
+                lockBtn.innerText = "🔓";
+                lockBtn.classList.add("locked");
+                lockBtn.title = "Unlock the current reward";
+                banner.innerText = `🔒 Locked in: ${lockedRewardText} — the next spin will land on it.`;
+                banner.classList.add("visible");
+            } else {
+                lockBtn.innerText = "🔒";
+                lockBtn.classList.remove("locked");
+                lockBtn.title = "Lock in a reward so the spin lands on it";
+                banner.classList.remove("visible");
+                banner.innerText = "";
+            }
         }
 
         // --- SPINNER ---
@@ -1941,13 +2011,22 @@
 
             isSpinning = true;
             const spinBtn = document.getElementById("spin-btn");
-            const chooseBtn = document.getElementById("choose-reward-btn");
+            const lockBtn = document.getElementById("lock-reward-btn");
             spinBtn.disabled = true;
-            chooseBtn.disabled = true;
+            lockBtn.disabled = true;
 
             document.getElementById("result").innerText = "Selecting a reward...";
 
-            const winnerEntry = pickWeightedReward(available);
+            // --- Decide the winner: locked reward takes priority ---
+            let winnerEntry;
+            const locked = resolveLockedReward();
+            if (locked) {
+                // Guaranteed win on the locked reward
+                winnerEntry = locked;
+            } else {
+                winnerEntry = pickWeightedReward(available);
+            }
+
             const winningReward = winnerEntry.reward;
             const winningOriginalIndex = winnerEntry.originalIndex;
             const winningStableId = getStableSpinnerId(winningOriginalIndex);
@@ -1984,6 +2063,11 @@
                         }
                     }
 
+                    // If the locked reward somehow became unavailable (e.g. it was limited), clear the lock
+                    if (lockedRewardText && !resolveLockedReward()) {
+                        lockedRewardText = null;
+                    }
+
                     saveData();
 
                     if (winningReward.link) {
@@ -1994,7 +2078,7 @@
 
                     isSpinning = false;
                     spinBtn.disabled = false;
-                    chooseBtn.disabled = false;
+                    lockBtn.disabled = false;
 
                     updateUI();
 
@@ -2032,7 +2116,8 @@
                 clearSpinnerWinner();
                 spinnerStableIds = {};
                 spinnerStableIdCounter = 0;
-                selectedChooseRewardIndex = -1;
+                selectedLockRewardIndex = -1;
+                lockedRewardText = null;
                 saveData();
                 updateUI();
             }
