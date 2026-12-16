@@ -159,11 +159,11 @@
         #lock-reward-btn:hover { background-color: #138d75; }
         #lock-reward-btn:disabled { opacity: 0.5; cursor: default; }
 
-        /* Locked state: gold-ish */
-        #lock-reward-btn.locked {
+        /* "Selecting" state (picker open): amber */
+        #lock-reward-btn.selecting {
             background-color: #f39c12;
         }
-        #lock-reward-btn.locked:hover { background-color: #d68910; }
+        #lock-reward-btn.selecting:hover { background-color: #d68910; }
 
         #spin-btn { background-color: #9b59b6; width: 100%; margin-top: 5px; }
         #spin-btn:hover { background-color: #8e44ad; }
@@ -700,6 +700,8 @@
         // lockedRewardText: null when unlocked, otherwise the text of the locked-in reward.
         let lockedRewardText = null;
         let selectedLockRewardIndex = -1;
+        // Is the lock picker modal currently open? (drives the 🔓 icon while picking)
+        let isLockPickerOpen = false;
 
         function getStableSpinnerId(originalIndex) {
             if (!spinnerStableIds[originalIndex]) {
@@ -1395,6 +1397,12 @@
         window.handleLockButton = () => {
             if (isSpinning) return;
 
+            // If the lock picker is currently open, close it (and stay/become 🔒)
+            if (isLockPickerOpen) {
+                closeChooseRewardModal();
+                return;
+            }
+
             // If currently locked -> unlock
             if (lockedRewardText) {
                 lockedRewardText = null;
@@ -1439,12 +1447,16 @@
                 list.appendChild(li);
             });
 
+            isLockPickerOpen = true;
             document.getElementById("choose-reward-modal").style.display = "flex";
+            updateLockUI();
         }
 
         window.closeChooseRewardModal = () => {
             document.getElementById("choose-reward-modal").style.display = "none";
             selectedLockRewardIndex = -1;
+            isLockPickerOpen = false;
+            updateLockUI();
         };
 
         window.confirmChooseReward = () => {
@@ -1466,7 +1478,9 @@
 
             lockedRewardText = reward.text;
             saveData();
-            closeChooseRewardModal();
+            isLockPickerOpen = false;
+            document.getElementById("choose-reward-modal").style.display = "none";
+            selectedLockRewardIndex = -1;
             updateUI();
         };
 
@@ -1904,14 +1918,18 @@
                 saveData();
             }
 
-            if (lockedRewardText) {
+            if (isLockPickerOpen) {
+                // Currently selecting: show unlocked icon
                 lockBtn.innerText = "🔓";
-                lockBtn.classList.add("locked");
-                lockBtn.title = "Unlock the current reward";
+                lockBtn.classList.add("selecting");
+                lockBtn.title = "Selecting a reward to lock in…";
             } else {
+                // Idle/locked-in state: show locked icon
                 lockBtn.innerText = "🔒";
-                lockBtn.classList.remove("locked");
-                lockBtn.title = "Lock in a reward so the spin lands on it";
+                lockBtn.classList.remove("selecting");
+                lockBtn.title = lockedRewardText
+                    ? "Unlock the current reward"
+                    : "Lock in a reward so the spin lands on it";
             }
         }
 
@@ -2099,6 +2117,7 @@
                 spinnerStableIdCounter = 0;
                 selectedLockRewardIndex = -1;
                 lockedRewardText = null;
+                isLockPickerOpen = false;
                 saveData();
                 updateUI();
             }
