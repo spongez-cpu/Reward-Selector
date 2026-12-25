@@ -439,12 +439,12 @@
         <!-- PLAYLIST -->
         <div class="container playlist-box">
             <h1>Productivity Playlist 🎵</h1>
-            <!-- Replace YOUR_PLAYLIST_ID below with your actual YouTube playlist ID (starts with PL) -->
+            <!-- The playlist ID is injected by the deploy workflow via {{YOUTUBE_PLAYLIST_ID}} -->
             <div id="yt-player-container">
                 <iframe id="yt-playlist-iframe"
                     width="100%"
                     height="200"
-                    src="https://www.youtube.com/embed/videoseries?list=PLbKk2x3Sld1A&enablejsapi=1&playsinline=1"
+                    src="https://www.youtube.com/embed/videoseries?list={{YOUTUBE_PLAYLIST_ID}}&enablejsapi=1&playsinline=1"
                     title="Productivity Playlist"
                     frameborder="0"
                     allow="autoplay; encrypted-media; picture-in-picture"
@@ -627,7 +627,6 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-        
         // Your web app's Firebase configuration
         // For Firebase JS SDK v7.20.0 and later, measurementId is optional
         const firebaseConfig = {
@@ -698,10 +697,8 @@
         let spinnerStableIdCounter = 0;
 
         // --- LOCK STATE ---
-        // lockedRewardText: null when unlocked, otherwise the text of the locked-in reward.
         let lockedRewardText = null;
         let selectedLockRewardIndex = -1;
-        // Is the lock picker modal currently open? (drives the 🔓 icon while picking)
         let isLockPickerOpen = false;
 
         function getStableSpinnerId(originalIndex) {
@@ -733,7 +730,6 @@
                 .sort((a, b) => a.reward.text.localeCompare(b.reward.text, undefined, { sensitivity: 'base' }));
         }
 
-        // Find a live unlimited available reward matching lockedRewardText, or null.
         function resolveLockedReward() {
             if (!lockedRewardText) return null;
             for (let i = 0; i < rewards.length; i++) {
@@ -743,23 +739,6 @@
                 }
             }
             return null;
-        }
-
-        // --- SINGLE-USER LOCK HELPERS ---
-        const LOCK_DOC_REF = doc(db, "system", "lock");
-
-        async function getLockedUser() {
-            const snap = await getDoc(LOCK_DOC_REF);
-            if (snap.exists()) return snap.data();
-            return null;
-        }
-
-        async function claimLock(userKey, displayName) {
-            await setDoc(LOCK_DOC_REF, { usernameKey: userKey, displayName: displayName });
-        }
-
-        async function updateLockDisplayName(userKey, newDisplayName) {
-            await setDoc(LOCK_DOC_REF, { usernameKey: userKey, displayName: newDisplayName });
         }
 
         // --- AUTH / PROFILE LOGIC ---
@@ -779,20 +758,18 @@
             document.getElementById("sync-error").innerText = "";
 
             try {
-                const lock = await getLockedUser();
-
-                if (lock) {
-                    if (lock.usernameKey !== currentUser) {
+                const docRef = doc(db, "profiles", currentUser);
+                let docSnap;
+                try {
+                    docSnap = await getDoc(docRef);
+                } catch (err) {
+                    if (err && err.code === "permission-denied") {
                         document.getElementById("sync-error").innerText =
-                            "This app is locked to a different user. Only that username can log in.";
+                            "Access denied. This username is not allowed.";
                         return false;
                     }
-                } else {
-                    await claimLock(currentUser, input);
+                    throw err;
                 }
-
-                const docRef = doc(db, "profiles", currentUser);
-                const docSnap = await getDoc(docRef);
 
                 if (docSnap.exists()) {
                     const data = docSnap.data();
@@ -990,8 +967,6 @@
 
                 currentUser = newUserKey;
                 displayUsername = input;
-
-                await updateLockDisplayName(newUserKey, input);
 
                 localStorage.setItem(SESSION_KEY, displayUsername);
 
@@ -1247,7 +1222,6 @@
 
         window.deleteReward = (index) => {
             rewards.splice(index, 1);
-            // If we deleted the locked reward, clear the lock
             if (lockedRewardText && !resolveLockedReward()) {
                 lockedRewardText = null;
             }
@@ -1274,7 +1248,6 @@
                 const oldText = rewards[index].text;
                 rewards[index].text = newText.trim();
                 rewards[index].link = finalLink;
-                // If we renamed the locked reward, update the lock text
                 if (lockedRewardText === oldText) {
                     lockedRewardText = newText.trim();
                 }
@@ -1336,7 +1309,6 @@
             const wasLockedText = rewards[editingRewardQtyIndex].text;
             rewards[editingRewardQtyIndex].qty = qty;
 
-            // If we changed the locked reward to a limited qty, unlock it
             if (lockedRewardText === wasLockedText && qty !== null && qty !== undefined) {
                 lockedRewardText = null;
             }
@@ -1398,13 +1370,11 @@
         window.handleLockButton = () => {
             if (isSpinning) return;
 
-            // If the lock picker is currently open, close it (and stay/become 🔒)
             if (isLockPickerOpen) {
                 closeChooseRewardModal();
                 return;
             }
 
-            // If currently locked -> unlock
             if (lockedRewardText) {
                 lockedRewardText = null;
                 saveData();
@@ -1412,7 +1382,6 @@
                 return;
             }
 
-            // Otherwise open the lock picker
             openLockRewardModal();
         };
 
@@ -1913,19 +1882,16 @@
         function updateLockUI() {
             const lockBtn = document.getElementById("lock-reward-btn");
 
-            // Auto-clear the lock if the reward no longer exists / is no longer unlimited/available
             if (lockedRewardText && !resolveLockedReward()) {
                 lockedRewardText = null;
                 saveData();
             }
 
             if (isLockPickerOpen) {
-                // Currently selecting: show unlocked icon
                 lockBtn.innerText = "🔓";
                 lockBtn.classList.add("selecting");
                 lockBtn.title = "Selecting a reward to lock in…";
             } else {
-                // Idle/locked-in state: show locked icon
                 lockBtn.innerText = "🔒";
                 lockBtn.classList.remove("selecting");
                 lockBtn.title = lockedRewardText
@@ -2018,7 +1984,6 @@
 
             document.getElementById("result").innerText = "Selecting a reward...";
 
-            // --- Decide the winner: locked reward takes priority ---
             let winnerEntry;
             const locked = resolveLockedReward();
             if (locked) {
@@ -2063,7 +2028,6 @@
                         }
                     }
 
-                    // If the locked reward somehow became unavailable, clear the lock
                     if (lockedRewardText && !resolveLockedReward()) {
                         lockedRewardText = null;
                     }
