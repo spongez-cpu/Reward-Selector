@@ -1,23 +1,41 @@
 name: Deploy to GitHub Pages
+
 on:
   push:
     branches: [ main ]
+
+permissions:
+  contents: write
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Inject API Key
+      - name: Stage site and inject config
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          YOUTUBE_PLAYLIST_ID: ${{ secrets.YOUTUBE_PLAYLIST_ID }}
         run: |
-          sed -i "s/{{FIREBASE_API_KEY}}/${{ secrets.FIREBASE_API_KEY }}/g" index.html
+          mkdir -p dist
+          cp index.html dist/index.html
+          # Copy any other static assets your site needs, e.g.:
+          # cp -r assets css js dist/ 2>/dev/null || true
+          python3 - <<'EOF'
+          import os
+          from pathlib import Path
 
-      - name: Inject Playlist ID
-        run: |
-          sed -i "s/{{YOUTUBE_PLAYLIST_ID}}/${{ secrets.YOUTUBE_PLAYLIST_ID }}/g" index.html
+          p = Path("dist/index.html")
+          html = p.read_text(encoding="utf-8")
+          html = html.replace("{{FIREBASE_API_KEY}}", os.environ.get("FIREBASE_API_KEY", ""))
+          html = html.replace("{{YOUTUBE_PLAYLIST_ID}}", os.environ.get("YOUTUBE_PLAYLIST_ID", ""))
+          p.write_text(html, encoding="utf-8")
+          EOF
 
       - name: Deploy
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./
+          publish_dir: ./dist
