@@ -7,9 +7,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Inject API Key
         run: |
           sed -i "s/{{FIREBASE_API_KEY}}/${{ secrets.FIREBASE_API_KEY }}/g" index.html
+
+      - name: Inject Playlist ID
+        run: |
+          sed -i "s/{{YOUTUBE_PLAYLIST_ID}}/${{ secrets.YOUTUBE_PLAYLIST_ID }}/g" index.html
+
       - name: Deploy
         uses: peaceiris/actions-gh-pages@v4
         with:
